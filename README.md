@@ -37,7 +37,7 @@ The repository is organized into three main modules communicating over TCP socke
 
 ### 1. Clone the Repository
 ```
-git clone [https://github.com/abrilbetti/tourette-syndrome-telemedicine.git](https://github.com/abrilbetti/tourette-syndrome-telemedicine.git)
+git clone [https://github.com/luciafandino/tourette-syndrome-telemedicine.git
 cd tourette-syndrome-telemedicine
 ```
 
