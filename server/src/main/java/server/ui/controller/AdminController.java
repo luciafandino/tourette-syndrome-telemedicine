@@ -12,6 +12,7 @@ import server.infrastructure.network.ClientHandler;
 import server.infrastructure.network.HospitalServer;
 import server.infrastructure.logging.ServerLog;
 import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
+import server.service.AdminService;
 import server.service.AuthenticationService;
 import server.InputValidator;
 import server.infrastructure.security.PasswordHasher;
@@ -48,11 +49,13 @@ import java.util.Objects;
  */
 public class AdminController {
 
-    public static final String ADMIN_USERNAME = "admin";
+    public static final String ADMIN_USERNAME = AdminService.ADMIN_USERNAME;
     private static final String TEST_DOCTOR_PASSWORD = "Doctor2026!";
+
     private static final String LOGIN_CARD = "LOGIN";
     private static final String MAIN_CARD = "ADMIN_MAIN_DASHBOARD";
 
+    private final AdminService adminService;
     private final ConnectionManagerJDBC database;
     private final AuthenticationService authenticationService;
     private final HospitalServer server;
@@ -63,9 +66,9 @@ public class AdminController {
     private User loggedInAdmin;
 
     /**
-     * @param database              the SQLite database (users and doctors are read from it)
+     * @param database the SQLite database (users and doctors are read from it)
      * @param authenticationService creates accounts with hashed passwords
-     * @param server                the hospital server that this window starts and stops
+     * @param server the hospital server that this window starts and stops
      */
     public AdminController(ConnectionManagerJDBC database, AuthenticationService authenticationService, HospitalServer server) {
         this.database = Objects.requireNonNull(database, "The database cannot be null");
@@ -105,64 +108,7 @@ public class AdminController {
         appFrame.showScreen(MAIN_CARD);
     }
 
-    // Administrator account
-
-    /** @return true if the "admin" account already exists in the database */
-    public boolean adminAccountExists() {
-        try {
-            return database.getUserManager().getUserByUsername(ADMIN_USERNAME) != null;
-        } catch (StorageException e) {
-            throw new IllegalStateException("Cannot read the users of the database", e);
-        }
-    }
-
-    /**
-     * First start: creates the "admin" account. The password is hashed by AuthenticationService.registerUser.
-     * @throws InvalidInputException if the two passwords are different or the password is too short
-     */
-    public void createAdminAccount(char[] password, char[] repeatedPassword) throws InvalidInputException {
-        String first = new String(password);
-        if (!first.equals(new String(repeatedPassword))) {
-            throw new InvalidInputException("password", "the two passwords are different");
-        }
-        InputValidator.checkPassword("password", first); // at least 8 characters
-        if (adminAccountExists()) {
-            throw new IllegalStateException("The administrator account already exists");
-        }
-        authenticationService.registerUser(new User(ADMIN_USERNAME, first, Role.ADMIN));
-        ServerLog.info("Administrator account created");
-    }
-
-    /** @return true if the password is the one of the "admin" account (checked against its PBKDF2 hash) */
-    public boolean checkAdminPassword(char[] password) {
-        try {
-            User admin = database.getUserManager().getUserByUsernameAndPassword(ADMIN_USERNAME, new String(password));
-            return admin != null && admin.getRole() == Role.ADMIN;
-        } catch (StorageException e) {
-            ServerLog.error("Cannot check the administrator password: " + e.getMessage());
-            return false;
-        }
-    }
-
-    /**
-     * Logs the administrator in, shows the dashboard and starts the server (patients can connect right away).
-     * @return false if the password is wrong
-     */
-    public boolean login(char[] password) {
-        if (!checkAdminPassword(password)) {
-            ServerLog.error("Wrong administrator password in the admin window");
-            return false;
-        }
-        try {
-            loggedInAdmin = database.getUserManager().getUserByUsername(ADMIN_USERNAME);
-        } catch (StorageException e) {
-            throw new IllegalStateException("Cannot read the administrator account", e);
-        }
-        ServerLog.info("Administrator logged in");
-        showMainPanelAdmin();
-        startServer();
-        return true;
-    }
+// Administrator account
 
     /** Closes the dashboard and goes back to the login screen. The server keeps running for the patients */
     public void logout() {
@@ -174,28 +120,7 @@ public class AdminController {
         showLoginScreen();
     }
 
-    /**
-     * Changes the administrator password (the "Change password" button of the dashboard).
-     * @throws InvalidInputException if the current password is wrong, or the new one is too short or not repeated well
-     */
-    public void changeAdminPassword(char[] currentPassword, char[] newPassword, char[] repeatedPassword) throws InvalidInputException {
-        if (!checkAdminPassword(currentPassword)) {
-            throw new InvalidInputException("current password", "it is not correct");
-        }
-        String first = new String(newPassword);
-        if (!first.equals(new String(repeatedPassword))) {
-            throw new InvalidInputException("new password", "the two passwords are different");
-        }
-        InputValidator.checkPassword("new password", first);
-        try {
-            User admin = database.getUserManager().getUserByUsername(ADMIN_USERNAME);
-            String salt = PasswordHasher.newSalt(); // a new salt every time the password changes
-            database.getUserManager().updatePassword(admin.getUserID(), PasswordHasher.hash(first, salt), salt);
-        } catch (StorageException e) {
-            throw new IllegalStateException("Cannot save the new password", e);
-        }
-        ServerLog.info("Administrator password changed");
-    }
+
 
     public User getLoggedInAdmin() {
         return loggedInAdmin;
@@ -278,6 +203,7 @@ public class AdminController {
         return server.getActiveClients();
     }
 
+    // TODO THIS METHOD??
     /**
      * @return the IPv4 addresses of this computer in the local network (for example 192.168.1.34). A patient on
      * another computer must write one of them in the patient application instead of "localhost".
@@ -301,58 +227,6 @@ public class AdminController {
         return addresses;
     }
 
-    // Doctors (the administrator approves the doctor accounts)
-
-    /** @return all the doctors with their account status */
-    public List<Doctor> getDoctors() {
-        try {
-            return database.getDoctorManager().getListOfDoctors();
-        } catch (StorageException e) {
-            throw new IllegalStateException("Cannot read the doctors", e);
-        }
-    }
-
-    /**
-     * Approves a doctor account that is waiting (PENDING_APPROVAL). Only approved doctors appear in GET_DOCTORS.
-     * @return false if that doctor does not exist or was not waiting for approval
-     */
-    public boolean approveDoctor(int doctorID) {
-        try {
-            boolean approved = database.getDoctorManager().updateAccountStatusOfDoctor(doctorID);
-            if (approved) {
-                ServerLog.info("Doctor " + doctorID + " approved by the administrator");
-            }
-            return approved;
-        } catch (StorageException e) {
-            throw new IllegalStateException("Cannot approve the doctor", e);
-        }
-    }
-
-    /**
-     * Creates two approved test doctors (password Doctor2026!), so the patient application can test choosing a
-     * doctor before the doctor application is ready. Running it twice does not duplicate them.
-     * @return a short text that says what was done
-     */
-    public String addTestDoctors() {
-        return createTestDoctor("dr.garcia", "Laura", "Garcia", "laura.garcia@tictrack.demo", DoctorSpecialty.NEUROLOGY, Gender.FEMALE)
-                + "\n" + createTestDoctor("dr.martin", "Pablo", "Martin", "pablo.martin@tictrack.demo", DoctorSpecialty.PSYCHIATRY, Gender.MALE);
-    }
-
-    private String createTestDoctor(String username, String name, String surname, String email,
-                                    DoctorSpecialty specialty, Gender gender) {
-        try {
-            if (database.getUserManager().getUserByUsername(username) != null) {
-                return username + " already exists";
-            }
-            int userID = authenticationService.registerUser(new User(username, TEST_DOCTOR_PASSWORD, Role.DOCTOR));
-            database.getDoctorManager().insertDoctor(new Doctor(userID, name, surname, email, specialty, gender,
-                    AccountStatus.APPROVED));
-            ServerLog.info("Test doctor " + userID + " created (" + username + ")");
-            return username + " created (doctor " + userID + ")";
-        } catch (StorageException | IllegalArgumentException | IllegalStateException e) {
-            return "cannot create " + username + ": " + e.getMessage();
-        }
-    }
 
     // Dialogs
 

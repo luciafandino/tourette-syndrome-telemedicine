@@ -4,6 +4,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import server.exceptions.InvalidInputException;
+import server.exceptions.StorageException;
+import server.infrastructure.logging.ServerLog;
 import server.model.Doctor;
 import server.model.User;
 import server.model.enums.AccountStatus;
@@ -39,6 +41,34 @@ class AdminControllerTest {
     private AuthenticationService authenticationService;
     private HospitalServer server;
     private AdminController adminController;
+
+//     private static final String TEST_DOCTOR_PASSWORD = "Doctor2026!";
+
+//    /**
+//     * Creates two approved test doctors (password Doctor2026!), so the patient application can test choosing a
+//     * doctor before the doctor application is ready. Running it twice does not duplicate them.
+//     * @return a short text that says what was done
+//     */
+//    public String addTestDoctors() {
+//        return createTestDoctor("dr.garcia", "Laura", "Garcia", "laura.garcia@tictrack.demo", DoctorSpecialty.NEUROLOGY, Gender.FEMALE)
+//                + "\n" + createTestDoctor("dr.martin", "Pablo", "Martin", "pablo.martin@tictrack.demo", DoctorSpecialty.PSYCHIATRY, Gender.MALE);
+//    }
+//
+//    private String createTestDoctor(String username, String name, String surname, String email,
+//                                    DoctorSpecialty specialty, Gender gender) {
+//        try {
+//            if (userManager.getUserByUsername(username) != null) {
+//                return username + " already exists";
+//            }
+//            int userID = authenticationService.registerUser(new User(username, TEST_DOCTOR_PASSWORD, Role.DOCTOR));
+//            doctorManager.insertDoctor(new Doctor(userID, name, surname, email, specialty, gender,
+//                    AccountStatus.APPROVED));
+//            ServerLog.info("Test doctor " + userID + " created (" + username + ")");
+//            return username + " created (doctor " + userID + ")";
+//        } catch (StorageException | IllegalArgumentException | IllegalStateException e) {
+//            return "cannot create " + username + ": " + e.getMessage();
+//        }
+//    }
 
     @BeforeEach
     void createController() throws Exception {
@@ -125,8 +155,8 @@ class AdminControllerTest {
         database.getDoctorManager().insertDoctor(new Doctor(doctorID, "Juan", "Perez", "juan@tictrack.demo",
                 DoctorSpecialty.NEUROLOGY, Gender.MALE, AccountStatus.PENDING_APPROVAL));
 
-        assertTrue(adminController.approveDoctor(doctorID));
-        assertFalse(adminController.approveDoctor(doctorID), "An approved doctor is not waiting any more");
+        assertTrue(doctorManager.approveDoctor(doctorID));
+        assertFalse(doctorManager.approveDoctor(doctorID), "An approved doctor is not waiting any more");
         assertEquals(AccountStatus.APPROVED, adminController.getDoctors().get(0).getStatus());
     }
 
@@ -135,7 +165,7 @@ class AdminControllerTest {
         adminController.addTestDoctors();
         String secondTime = adminController.addTestDoctors();
 
-        List<Doctor> doctors = adminController.getDoctors();
+        List<Doctor> doctors = doctorManager.getDoctors();
         assertEquals(2, doctors.size());
         assertTrue(doctors.stream().allMatch(doctor -> doctor.getStatus() == AccountStatus.APPROVED));
         assertTrue(secondTime.contains("already exists"));
