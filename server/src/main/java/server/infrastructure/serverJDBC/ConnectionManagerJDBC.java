@@ -139,9 +139,9 @@ public class ConnectionManagerJDBC {
                 monitoring_session_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 
                 patient_id INTEGER NOT NULL,
-                signs_and_symptoms_id INTEGER UNIQUE, -- unique to enforce the 1 to 1 relationship
-                start_time TEXT,
-                end_time TEXT,
+                signs_and_symptoms_id INTEGER NOT NULL UNIQUE, -- unique to enforce the 1 to 1 relationship
+                start_time TEXT NOT NULL,
+                end_time TEXT NOT NULL,
                 state TEXT NOT NULL,
                 signal_measured TEXT NOT NULL,
                 ecg_file TEXT, -- name of the CSV file with the ECG signal (NULL until the server has received it)

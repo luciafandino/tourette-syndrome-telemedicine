@@ -31,8 +31,6 @@ public class MonitoringSession {
 
     // Information for the doctor application. The server fills it when it reads the session from the database.
     // NOTE: the patient application does not have these fields and Gson simply ignores them when it reads a session
-    private boolean ecgSignalReceived;   // true when the server has the complete ECG file of this session
-    private boolean emgSignalReceived;   // true when the server has the complete EMG file of this session
     private String doctorFeedback;       // comment of the doctor about this monitoring, or null
     private LocalDateTime feedbackTime;  // when the doctor wrote (or last changed) the comment, or null
 
@@ -106,14 +104,6 @@ public class MonitoringSession {
         return signalMeasured;
     }
 
-    public boolean isEcgSignalReceived() {
-        return ecgSignalReceived;
-    }
-
-    public boolean isEmgSignalReceived() {
-        return emgSignalReceived;
-    }
-
     public String getDoctorFeedback() {
         return doctorFeedback;
     }
@@ -176,15 +166,6 @@ public class MonitoringSession {
         this.signalMeasured = signalMeasured;
     }
 
-    /**
-     * Says which signal files of this session the server has already received (columns ecg_file and emg_file).
-     * @param ecgSignalReceived true if the ECG file is complete
-     * @param emgSignalReceived true if the EMG file is complete
-     */
-    public void setSignalsReceived(boolean ecgSignalReceived, boolean emgSignalReceived) {
-        this.ecgSignalReceived = ecgSignalReceived;
-        this.emgSignalReceived = emgSignalReceived;
-    }
 
     /**
      * Sets the comment of the doctor (columns doctor_feedback and feedback_time).

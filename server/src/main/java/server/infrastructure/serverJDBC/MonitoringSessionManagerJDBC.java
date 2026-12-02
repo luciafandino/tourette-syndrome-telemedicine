@@ -271,7 +271,6 @@ public class MonitoringSessionManagerJDBC {
                 endTime, monitoringState, signalMeasured);
 
         // Information for the doctor: which signal files exist and the comment of the doctor
-        session.setSignalsReceived(rs.getString("ecg_file") != null, rs.getString("emg_file") != null);
         String feedbackTimeString = rs.getString("feedback_time");
         LocalDateTime feedbackTime = (feedbackTimeString != null && !feedbackTimeString.isEmpty()) ? LocalDateTime.parse(feedbackTimeString) : null;
         session.setDoctorFeedback(rs.getString("doctor_feedback"), feedbackTime);
