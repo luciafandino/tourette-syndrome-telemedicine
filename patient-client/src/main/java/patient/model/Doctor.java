@@ -15,8 +15,6 @@ public class Doctor {
     private Gender gender;
     private AccountStatus status;
 
-// TODO SEE WHAT DO WE DO WITH DOCTOR ID
-
     /**
      * Complete constructor for the doctor class.
      * @param doctorID ID of the doctor.
@@ -58,8 +56,6 @@ public class Doctor {
             throws InvalidInputException{
         this(doctorID, name, surname, email, doctorSpecialty, gender, AccountStatus.PENDING_APPROVAL);
     }
-
-//    // TODO METHOD OF ADMIN THAT APPROVES THE DOCTOR'S REGISTRATION
 
     // Getters
 

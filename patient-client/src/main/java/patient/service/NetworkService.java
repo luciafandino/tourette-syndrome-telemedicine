@@ -75,7 +75,7 @@ public class NetworkService {
      * @return true if the thread is functioning or false otherwise
      */
     public boolean isNetworkThreadAlive(){
-        // TODO NOTE: this method is only for testing purposes in NetworkServiceTest
+        // NOTE: this method is only for testing purposes in NetworkServiceTest
         return networkThread != null && networkThread.isAlive();
     }
 

@@ -264,7 +264,6 @@ public class PDFReportGenerator {
                 contentStream.setNonStrokingColor(Color.GRAY);
                 contentStream.newLineAtOffset(10, -14);
                 contentStream.showText("No signs and symptoms questionnaire recorded for this session.");
-                // TODO CHANGE THE PREVIOUS LINE SINCE NOW WE DON'T SEND QUESTIONNAIRES WITH NO MONITORING SESSION ASSOCIATED
                 // Drop down further for the next session entry block --> separates the monitoring sessions in the vertical axis
                 yPosition -= 92;
             }

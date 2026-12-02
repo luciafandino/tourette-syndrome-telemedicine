@@ -21,6 +21,4 @@ public enum MonitoringState {
     * COMPLETED_MONITORING: represents the state in which the monitoring has been successfully submitted to the server
     * and the patient is now waiting for its doctor's feedback
     * */
-
-    // TODO REMOVE THE CANCELLED MONITORING ????
 }

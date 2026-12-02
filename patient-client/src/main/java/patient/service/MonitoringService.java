@@ -117,9 +117,4 @@ public class MonitoringService {
         // NOTE: this method is only for testing purposes in MonitoringServiceTest
         return acquisitionThread != null && acquisitionThread.isAlive();
     }
-
-    // TODO SAVE THIS FOR LATER AFTER NETWORK COMMUNICATION IS IMPLEMENTED
-    // submitRecording() --> sends the recording to the server and sets the state of the monitoring to WAITING FOR FEEDBACK
-    // receiveFeedback() --> sets the state of the monitoring to COMPLETED
-
 }

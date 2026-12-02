@@ -77,7 +77,7 @@ public class PatientProtocol {
     ///types of request data. Thus applying polymorphism.
     /// JsonObject: a JSON object containing key-value pairs. It represents the patient's structured requests and server's responses
 
-    // TODO THE SERVER MUST USE THE SAME ACTION NAMES AND FIELD NAMES -> WHICH IS OUR JSON "CONTRACT"
+    // THE SERVER MUST USE THE SAME ACTION NAMES AND FIELD NAMES -> WHICH IS OUR JSON "CONTRACT"
 
     /**
      * Constructor that initializes Gson with support for LocalDate and LocalDateTime though custom TypeAdapters.
