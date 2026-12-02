@@ -10,6 +10,8 @@ import server.model.enums.Gender;
 import server.model.enums.MonitoringState;
 import server.model.enums.Role;
 import server.model.enums.SignalMeasured;
+import server.model.enums.DoctorSpecialty;
+
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -76,6 +78,9 @@ public class ServerProtocol {
     public static final int ECG_CHANNEL = 1; // BITalino A2
     private static final int MAX_SAMPLE_VALUE = 1023; // A1-A4 of the BITalino have 10 bits: values from 0 to 1023
     public static final int SUCCESSFUL_SUBMISSION = -1;
+
+    // Doctor constants
+    public static final int MAX_FEEDBACK_LENGTH = 2000; // longest comment that a doctor can write about one monitoring session
 
     private final Gson gson;
 
@@ -647,6 +652,294 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
+    // DOCTOR ACTIONS
+
+    /**
+     * Processes from JSON the account part of a DOCTOR_REGISTRATION request (sent by DoctorProtocol.toJsonDoctorRegistration()).
+     * NOTE: the doctor sends the account AND the personal information in ONE request:
+     * {username, password, name, surname, email, doctorSpecialty, gender}. This method reads the account part, and
+     * fromJsonDoctorRegistrationProfile() reads the personal part.
+     * @param json JSON-format string received from the doctor application
+     * @return the User to be registered, with role DOCTOR (without ID, since the ID is assigned by the database)
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    public User fromJsonDoctorRegistrationAccount(String json) throws ServerProtocolException {
+        JsonObject data = validateDoctorRegistrationRequest(json);
+
+        String username = data.get("username").getAsString();
+        String password = data.get("password").getAsString();
+
+        User user = new User(null, username, password, Role.DOCTOR);
+        return user;
+        // NOTE: the role is not sent by the doctor application: the server decides it, so nobody can register an
+        //ADMIN or PATIENT account through this action
+    }
+
+    /**
+     * Processes from JSON the personal part of a DOCTOR_REGISTRATION request.
+     * @param json JSON-format string received from the doctor application
+     * @return a Doctor with doctorID 0 (the real ID is assigned by the database) and status PENDING_APPROVAL
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    public Doctor fromJsonDoctorRegistrationProfile(String json) throws ServerProtocolException {
+        JsonObject data = validateDoctorRegistrationRequest(json);
+
+        String name = data.get("name").getAsString();
+        String surname = data.get("surname").getAsString();
+        String email = data.get("email").getAsString();
+
+        // Extract and validate enums
+        DoctorSpecialty doctorSpecialty;
+        Gender gender;
+
+        try {
+            doctorSpecialty = DoctorSpecialty.valueOf(data.get("doctorSpecialty").getAsString());
+            gender = Gender.valueOf(data.get("gender").getAsString());
+        } catch (IllegalArgumentException e) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.INVALID_FIELD_VALUE, e);
+        }
+
+        // The 6-parameter constructor sets the status to PENDING_APPROVAL: the administrator must approve the doctor
+        Doctor doctor = new Doctor(0, name, surname, email, doctorSpecialty, gender);
+        return doctor;
+    }
+
+    public String toJsonDoctorRegistration(int doctorID) {
+        if (doctorID <= 0) {
+            throw new IllegalArgumentException("Invalid doctor ID");
+        }
+
+        JsonObject data = new JsonObject();
+        data.addProperty("doctorID", doctorID);
+        JsonObject response = buildJsonResponse(DOCTOR_REGISTRATION, OK);
+        response.add("data", data);
+        return gson.toJson(response);
+    }
+
+    /**
+     * Processes from JSON the login credentials of a doctor (sent by DoctorProtocol.toJsonDoctorLogin()).
+     * @param json JSON-format string received from the doctor application
+     * @return a User with the username, the password and role DOCTOR
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    public User fromJsonDoctorLogin(String json) throws ServerProtocolException {
+        JsonObject request;
+
+        try {
+            request = gson.fromJson(json, JsonObject.class);
+        } catch (JsonSyntaxException e) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.MALFORMED_JSON, e);
+        }
+
+        validateFromJsonRequest(request, DOCTOR_LOGIN);
+
+        JsonObject data = request.getAsJsonObject("data");
+        validateAllowedDataFields(data, Set.of("username", "password"));
+        validateStringFieldWithinDataField(data, "username");
+        validateStringFieldWithinDataField(data, "password");
+        String username = data.get("username").getAsString();
+        String password = data.get("password").getAsString();
+
+        User user = new User(username, password, Role.DOCTOR);
+        return user;
+    }
+
+    public String toJsonDoctorLogin(Doctor doctor) {
+        Objects.requireNonNull(doctor);
+        JsonObject response = buildJsonResponse(DOCTOR_LOGIN, OK);
+        response.add("data", gson.toJsonTree(doctor));
+        return gson.toJson(response);
+    }
+
+    /**
+     * Processes from JSON a GET_ASSIGNED_PATIENTS request. Its "data" must be empty, because the server already
+     * knows which doctor is logged in on this connection (the same idea as fromJsonGetDoctors()).
+     * @param json JSON-format string received from the doctor application
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    public void fromJsonGetAssignedPatients(String json) throws ServerProtocolException {
+        JsonObject request;
+
+        try {
+            request = gson.fromJson(json, JsonObject.class);
+        } catch (JsonSyntaxException e) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.MALFORMED_JSON, e);
+        }
+
+        validateFromJsonRequest(request, GET_ASSIGNED_PATIENTS);
+
+        JsonObject data = request.getAsJsonObject("data");
+        if (!data.keySet().isEmpty()) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.UNEXPECTED_FIELD);
+        }
+    }
+
+    public String toJsonGetAssignedPatients(List<Patient> patients) {
+        Objects.requireNonNull(patients);
+        JsonObject response = buildJsonResponse(GET_ASSIGNED_PATIENTS, OK);
+        response.add("data", gson.toJsonTree(patients));
+        return gson.toJson(response);
+    }
+
+    /**
+     * Processes from JSON a GET_PATIENT_SIGNS_AND_SYMPTOMS request: {patientID}.
+     * @param json JSON-format string received from the doctor application
+     * @return the ID of the patient whose questionnaires are requested
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    public int fromJsonGetPatientSignsAndSymptoms(String json) throws ServerProtocolException {
+        JsonObject request;
+
+        try {
+            request = gson.fromJson(json, JsonObject.class);
+        } catch (JsonSyntaxException e) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.MALFORMED_JSON, e);
+        }
+
+        validateFromJsonRequest(request, GET_PATIENT_SIGNS_AND_SYMPTOMS);
+        JsonObject data = request.getAsJsonObject("data");
+        validateAllowedDataFields(data, Set.of("patientID"));
+        validateIntegerFieldWithinDataField(data, "patientID", 1, Integer.MAX_VALUE);
+        int patientID = data.get("patientID").getAsInt();
+        return patientID;
+    }
+
+    public String toJsonGetPatientSignsAndSymptoms(List<SignsAndSymptoms> questionnaires) {
+        Objects.requireNonNull(questionnaires);
+        JsonObject response = buildJsonResponse(GET_PATIENT_SIGNS_AND_SYMPTOMS, OK);
+        response.add("data", gson.toJsonTree(questionnaires));
+        return gson.toJson(response);
+    }
+
+    /**
+     * Processes from JSON a GET_PATIENT_MONITORING_SESSIONS request: {patientID}.
+     * @param json JSON-format string received from the doctor application
+     * @return the ID of the patient whose monitoring sessions are requested
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    public int fromJsonGetPatientMonitoringSessions(String json) throws ServerProtocolException {
+        JsonObject request;
+
+        try {
+            request = gson.fromJson(json, JsonObject.class);
+        } catch (JsonSyntaxException e) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.MALFORMED_JSON, e);
+        }
+
+        validateFromJsonRequest(request, GET_PATIENT_MONITORING_SESSIONS);
+        JsonObject data = request.getAsJsonObject("data");
+        validateAllowedDataFields(data, Set.of("patientID"));
+        validateIntegerFieldWithinDataField(data, "patientID", 1, Integer.MAX_VALUE);
+        int patientID = data.get("patientID").getAsInt();
+        return patientID;
+    }
+
+    public String toJsonGetPatientMonitoringSessions(List<MonitoringSession> monitoringSessions) {
+        Objects.requireNonNull(monitoringSessions);
+        JsonObject response = buildJsonResponse(GET_PATIENT_MONITORING_SESSIONS, OK);
+        response.add("data", gson.toJsonTree(monitoringSessions));
+        return gson.toJson(response);
+    }
+
+    /**
+     * Processes from JSON the monitoring session ID of a GET_MONITORING_SIGNAL request: {monitoringSessionID, signal}.
+     * @param json JSON-format string received from the doctor application
+     * @return the ID of the monitoring session whose signal is requested
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    public int fromJsonGetMonitoringSignalSessionID(String json) throws ServerProtocolException {
+        JsonObject data = validateGetMonitoringSignalRequest(json);
+        int monitoringSessionID = data.get("monitoringSessionID").getAsInt();
+        return monitoringSessionID;
+    }
+
+    /**
+     * Processes from JSON the requested signal of a GET_MONITORING_SIGNAL request.
+     * @param json JSON-format string received from the doctor application
+     * @return the requested signal: ECG or EMG (only one signal can be requested at a time)
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    public SignalMeasured fromJsonGetMonitoringSignalType(String json) throws ServerProtocolException {
+        JsonObject data = validateGetMonitoringSignalRequest(json);
+
+        SignalMeasured signal;
+        try {
+            signal = SignalMeasured.valueOf(data.get("signal").getAsString());
+        } catch (IllegalArgumentException e) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.INVALID_FIELD_VALUE, e);
+        }
+        if (signal != SignalMeasured.ECG && signal != SignalMeasured.EMG) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.INVALID_FIELD_VALUE, "The signal must be ECG or EMG");
+        }
+        return signal;
+    }
+
+    /**
+     * Converts to JSON the response to GET_MONITORING_SIGNAL: {monitoringSessionID, signal, samplingFrequency, values}.
+     * NOTE: the doctor application needs the sampling frequency to draw the time axis (sample n is at n/100 seconds).
+     * A complete signal has 60000 values, so this line is long, but it is still ONE JSON line.
+     * @param monitoringSessionID ID of the monitoring session
+     * @param signal ECG or EMG
+     * @param values raw values of the signal, one per sample (0-1023)
+     * @return the JSON-format response
+     */
+    public String toJsonGetMonitoringSignal(int monitoringSessionID, SignalMeasured signal, int[] values) {
+        Objects.requireNonNull(signal);
+        Objects.requireNonNull(values);
+
+        if (monitoringSessionID <= 0) {
+            throw new IllegalArgumentException("Invalid monitoring session ID");
+        }
+        if (signal != SignalMeasured.ECG && signal != SignalMeasured.EMG) {
+            throw new IllegalArgumentException("The signal must be ECG or EMG");
+        }
+
+        JsonObject data = new JsonObject();
+        data.addProperty("monitoringSessionID", monitoringSessionID);
+        data.addProperty("signal", signal.name());
+        data.addProperty("samplingFrequency", SAMPLING_FREQUENCY);
+        data.add("values", gson.toJsonTree(values));
+        JsonObject response = buildJsonResponse(GET_MONITORING_SIGNAL, OK);
+        response.add("data", data);
+        return gson.toJson(response);
+    }
+
+    /**
+     * Processes from JSON the monitoring session ID of a SUBMIT_FEEDBACK request: {monitoringSessionID, feedback}.
+     * @param json JSON-format string received from the doctor application
+     * @return the ID of the monitoring session that the doctor is commenting on
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    public int fromJsonSubmitFeedbackSessionID(String json) throws ServerProtocolException {
+        JsonObject data = validateSubmitFeedbackRequest(json);
+        int monitoringSessionID = data.get("monitoringSessionID").getAsInt();
+        return monitoringSessionID;
+    }
+
+    /**
+     * Processes from JSON the comment of a SUBMIT_FEEDBACK request.
+     * @param json JSON-format string received from the doctor application
+     * @return the feedback text, without spaces at the beginning and at the end (between 1 and 2000 characters)
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    public String fromJsonSubmitFeedbackText(String json) throws ServerProtocolException {
+        JsonObject data = validateSubmitFeedbackRequest(json);
+        String feedback = data.get("feedback").getAsString().trim();
+        return feedback;
+    }
+
+    public String toJsonSubmitFeedback(boolean successful) {
+        String status;
+        if (successful) {
+            status = OK;
+        } else {
+            status = ERROR;
+        }
+        JsonObject response = buildJsonResponse(SUBMIT_FEEDBACK, status);
+        return gson.toJson(response);
+    }
+
+
     public String toJsonMonitoringError(int blockIndex, String info) {
         Objects.requireNonNull(info);
 
@@ -664,6 +957,7 @@ public class ServerProtocol {
         response.addProperty("info", info);
         return gson.toJson(response);
     }
+
 
     // PRIVATE HELPER METHODS
     private JsonObject buildJsonResponse(String action, String status) {
@@ -731,6 +1025,87 @@ public class ServerProtocol {
             throw new ServerProtocolException(ServerProtocolErrorTypes.UNEXPECTED_ACTION);
         }
     }
+
+    /**
+     * Validates a complete DOCTOR_REGISTRATION request. It is used by fromJsonDoctorRegistrationAccount() and
+     * fromJsonDoctorRegistrationProfile(), so that both read a request that has been completely checked.
+     * @param json JSON-format string received from the doctor application
+     * @return the validated "data" field of the request
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    private JsonObject validateDoctorRegistrationRequest(String json) throws ServerProtocolException {
+        JsonObject request;
+
+        try {
+            request = gson.fromJson(json, JsonObject.class);
+        } catch (JsonSyntaxException e) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.MALFORMED_JSON, e);
+        }
+
+        validateFromJsonRequest(request, DOCTOR_REGISTRATION);
+        JsonObject data = request.getAsJsonObject("data");
+        validateAllowedDataFields(data, Set.of("username", "password", "name", "surname", "email", "doctorSpecialty", "gender"));
+        validateStringFieldWithinDataField(data, "username");
+        validateStringFieldWithinDataField(data, "password");
+        validateStringFieldWithinDataField(data, "name");
+        validateStringFieldWithinDataField(data, "surname");
+        validateStringFieldWithinDataField(data, "email");
+        validateStringFieldWithinDataField(data, "doctorSpecialty");
+        validateStringFieldWithinDataField(data, "gender");
+        return data;
+    }
+
+    /**
+     * Validates a complete GET_MONITORING_SIGNAL request: {monitoringSessionID, signal}.
+     * @param json JSON-format string received from the doctor application
+     * @return the validated "data" field of the request
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    private JsonObject validateGetMonitoringSignalRequest(String json) throws ServerProtocolException {
+        JsonObject request;
+
+        try {
+            request = gson.fromJson(json, JsonObject.class);
+        } catch (JsonSyntaxException e) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.MALFORMED_JSON, e);
+        }
+
+        validateFromJsonRequest(request, GET_MONITORING_SIGNAL);
+        JsonObject data = request.getAsJsonObject("data");
+        validateAllowedDataFields(data, Set.of("monitoringSessionID", "signal"));
+        validateIntegerFieldWithinDataField(data, "monitoringSessionID", 1, Integer.MAX_VALUE);
+        validateStringFieldWithinDataField(data, "signal");
+        return data;
+    }
+
+    /**
+     * Validates a complete SUBMIT_FEEDBACK request: {monitoringSessionID, feedback}.
+     * @param json JSON-format string received from the doctor application
+     * @return the validated "data" field of the request
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
+    private JsonObject validateSubmitFeedbackRequest(String json) throws ServerProtocolException {
+        JsonObject request;
+
+        try {
+            request = gson.fromJson(json, JsonObject.class);
+        } catch (JsonSyntaxException e) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.MALFORMED_JSON, e);
+        }
+
+        validateFromJsonRequest(request, SUBMIT_FEEDBACK);
+        JsonObject data = request.getAsJsonObject("data");
+        validateAllowedDataFields(data, Set.of("monitoringSessionID", "feedback"));
+        validateIntegerFieldWithinDataField(data, "monitoringSessionID", 1, Integer.MAX_VALUE);
+        validateStringFieldWithinDataField(data, "feedback"); // this already rejects an empty (or only spaces) comment
+
+        if (data.get("feedback").getAsString().trim().length() > MAX_FEEDBACK_LENGTH) {
+            throw new ServerProtocolException(ServerProtocolErrorTypes.INVALID_FIELD_VALUE,
+                    "The feedback can have at most " + MAX_FEEDBACK_LENGTH + " characters");
+        }
+        return data;
+    }
+
 
     private boolean isKnownAction(String action) {
         switch (action) {

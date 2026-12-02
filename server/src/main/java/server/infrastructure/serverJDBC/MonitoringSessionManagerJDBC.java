@@ -32,8 +32,6 @@ public class MonitoringSessionManagerJDBC {
 
         // Insert the information that we have until now
         String sql = "INSERT INTO monitoring_sessions (patient_id, signs_and_symptoms_id, start_time, end_time, state, signal_measured) VALUES (?, ?, ?, ?, ?, ?)";
-        // TODO SHOULD WE INSERT ALSO THE ENDTIME--> if yes, add: pstmt.setString(4, monitoringSession.getEndTime() != null ? monitoringSession.getEndTime().toString() : LocalDateTime.now().toString());
-        // and lower the numbers of the next lines from 4 to 5 and 6 to 5 --> of the MonitoringState and SignalMeasures attributes.
 
         // We create the monitoring session record (row) and retrieve from the database the automatically-generated id
         try (Connection conn = connection.getConnection();
@@ -49,7 +47,6 @@ public class MonitoringSessionManagerJDBC {
 
             // We execute the INSERT operation making use of the method "executeUpdate" and obtain the amount of rows that were changed when executing the query
             int affectedRows = pstmt.executeUpdate();
-            // TODO SHOULD WE SEND BACK THE CREATED OBJECT WITH THE ASSIGNED IDs? / call the setter for the ID?
 
             // If no rows were affected, then it means that the operation failed and we return false
             if(affectedRows == 0) {
@@ -60,7 +57,7 @@ public class MonitoringSessionManagerJDBC {
             try(ResultSet generatedKeys = pstmt.getGeneratedKeys()){
                 if(generatedKeys.next()){
                     int generatedID = generatedKeys.getInt(1);
-                    monitoringSession.setMonitoringSessionID(generatedID); // TODO IS THIS CHEATING --> SHOULD WE SEND A RESPONSE PROTOCOL ANSWER??
+                    monitoringSession.setMonitoringSessionID(generatedID);
                     return true;
                 }
             }
@@ -72,13 +69,11 @@ public class MonitoringSessionManagerJDBC {
         }
     }
 
-    // TODO: CHECK IF WE SHOULD HAVE insertCancelledMonitoringSession AND/OR insertFailedMonitoringSession to handle these scenarios
-    // what about get methods for these scenarios?
 
     /**
      * Retrieves a specific monitoring session using its unique primary key.
      */
-    public MonitoringSession getMonitoringSessionById(int monitoringSessionID) throws StorageException {
+    public MonitoringSession getMonitoringSessionByID(int monitoringSessionID) throws StorageException {
         String sql = "SELECT * FROM monitoring_sessions WHERE monitoring_session_id = ?";
 
         try (Connection conn = connection.getConnection();
@@ -100,7 +95,7 @@ public class MonitoringSessionManagerJDBC {
     /**
      * Retrieves all monitoring sessions associated with a specific patient.
      */
-    public List<MonitoringSession> getMonitoringSessionsByPatientId(int patientID) throws StorageException {
+    public List<MonitoringSession> getMonitoringSessionsByPatientID(int patientID) throws StorageException {
         List<MonitoringSession> sessions = new ArrayList<>();
         String sql = "SELECT * FROM monitoring_sessions WHERE patient_id = ? ORDER BY monitoring_session_id DESC";
 
@@ -122,7 +117,6 @@ public class MonitoringSessionManagerJDBC {
     /**
      * Updates the ending time and state of a monitoring session.
      */
-    // TODO CHECK IF WE NEED TO DELETE THIS METHOD
     public boolean concludeMonitoringSession(int monitoringSessionID, LocalDateTime endTime, MonitoringState newState) throws StorageException {
         String sql = "UPDATE monitoring_sessions SET end_time = ?, state = ? WHERE monitoring_session_id  = ?";
 
@@ -141,66 +135,6 @@ public class MonitoringSessionManagerJDBC {
         }
     }
 
-    /**
-     * Saves in the monitoring session the name of the CSV file where the server stored one of its signals.
-     * Only the file name is saved (not the full path): the file is always in the recordings folder of the server,
-     * so the database and that folder can be moved together to another computer.
-     * @param monitoringSessionID ID of the monitoring session.
-     * @param signal ECG or EMG: it decides the column (ecg_file or emg_file).
-     * @param fileName name of the CSV file, for example Ana_Garcia_2026-11-29_10-15-30_session7_ECG.csv.
-     * @throws StorageException if the session does not exist or the update fails.
-     */
-    public void saveSignalFileName(int monitoringSessionID, SignalMeasured signal, String fileName) throws StorageException {
-        Objects.requireNonNull(fileName, "The file name cannot be null");
-        // The column name comes from this switch, never from the client, so it is safe to put it in the SQL text
-        String column = switch (signal) {
-            case ECG -> "ecg_file";
-            case EMG -> "emg_file";
-            default -> throw new IllegalArgumentException("Only an ECG or an EMG file can be saved, not " + signal);
-        };
-        String sql = "UPDATE monitoring_sessions SET " + column + " = ? WHERE monitoring_session_id = ?";
-
-        try (Connection conn = connection.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-
-            pstmt.setString(1, fileName);
-            pstmt.setInt(2, monitoringSessionID);
-
-            if (pstmt.executeUpdate() == 0) {
-                throw new StorageException("Monitoring session " + monitoringSessionID + " does not exist");
-            }
-        } catch (SQLException e) {
-            throw new StorageException("Error saving the signal file of monitoring session ID: " + monitoringSessionID, e);
-        }
-    }
-
-    /**
-     * Returns the name of the CSV file with one signal of a monitoring session (the doctor application will use it
-     * to show the signal).
-     * @param monitoringSessionID ID of the monitoring session.
-     * @param signal ECG or EMG.
-     * @return the file name, or null if the server has not received that signal (or the session does not exist).
-     * @throws StorageException if the query fails.
-     */
-    public String getSignalFileName(int monitoringSessionID, SignalMeasured signal) throws StorageException {
-        String column = switch (signal) {
-            case ECG -> "ecg_file";
-            case EMG -> "emg_file";
-            default -> throw new IllegalArgumentException("Only ECG or EMG files exist, not " + signal);
-        };
-        String sql = "SELECT " + column + " FROM monitoring_sessions WHERE monitoring_session_id = ?";
-
-        try (Connection conn = connection.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-
-            pstmt.setInt(1, monitoringSessionID);
-            try (ResultSet rs = pstmt.executeQuery()) {
-                return rs.next() ? rs.getString(1) : null;
-            }
-        } catch (SQLException e) {
-            throw new StorageException("Error reading the signal file of monitoring session ID: " + monitoringSessionID, e);
-        }
-    }
 
     /**
      * Saves the comment of the doctor about a monitoring session, with the date and time when it was written.
@@ -227,6 +161,93 @@ public class MonitoringSessionManagerJDBC {
             }
         } catch (SQLException e) {
             throw new StorageException("Error saving the feedback of monitoring session ID: " + monitoringSessionID, e);
+        }
+    }
+
+    /**
+     * Marks a monitoring session as COMPLETED_MONITORING and saves the name of its CSV recording file.
+     * NOTE: one recording file contains all the acquired signals of the session (EMG, ECG or both), so the name is
+     * saved in the single column recording_file.
+     * Only the file name is saved (not the full path): the file is always in the recordings folder of the server,
+     * so the database and that folder can be moved together to another computer.
+     * @param monitoringSessionID ID of the monitoring session.
+     * @param recordingFileName name of the CSV file (only the name, not the full path).
+     * @throws StorageException if the session does not exist or the update fails.
+     */
+    public void completeMonitoringSession(int monitoringSessionID, String recordingFileName) throws StorageException {
+        // Guard clauses
+        Objects.requireNonNull(recordingFileName, "The recording file name cannot be null");
+        if (recordingFileName.isBlank()) {
+            throw new IllegalArgumentException("The recording file name cannot be empty");
+        }
+
+        String sql = "UPDATE monitoring_sessions SET state = ?, recording_file = ? WHERE monitoring_session_id = ?";
+
+        try (Connection conn = connection.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setString(1, MonitoringState.COMPLETED_MONITORING.name());
+            pstmt.setString(2, recordingFileName);
+            pstmt.setInt(3, monitoringSessionID);
+
+            // If no rows were affected, the session does not exist
+            if (pstmt.executeUpdate() == 0) {
+                throw new StorageException("Monitoring session " + monitoringSessionID + " does not exist");
+            }
+        } catch (SQLException e) {
+            throw new StorageException("Error completing monitoring session ID: " + monitoringSessionID, e);
+        }
+    }
+
+    /**
+     * Retrieves the COMPLETED monitoring sessions of a patient (the newest first). Sessions that are still pending,
+     * failed or cancelled are not returned, because they have no complete recording.
+     * @param patientID ID of the patient.
+     * @return list of completed monitoring sessions (empty if there are none).
+     * @throws StorageException if the query fails.
+     */
+    public List<MonitoringSession> getCompletedMonitoringSessionsByPatientID(int patientID) throws StorageException {
+        List<MonitoringSession> sessions = new ArrayList<>();
+        String sql = "SELECT * FROM monitoring_sessions WHERE patient_id = ? AND state = ? ORDER BY monitoring_session_id DESC";
+
+        try (Connection conn = connection.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setInt(1, patientID);
+            pstmt.setString(2, MonitoringState.COMPLETED_MONITORING.name());
+            try (ResultSet rs = pstmt.executeQuery()) {
+                while (rs.next()) {
+                    sessions.add(mapResultSetToMonitoringSession(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new StorageException("Error retrieving completed sessions for patient ID: " + patientID, e);
+        }
+        return sessions;
+    }
+
+    /**
+     * Returns the name of the CSV recording file of a monitoring session (the doctor application uses it to show
+     * the signals).
+     * @param monitoringSessionID ID of the monitoring session.
+     * @return the file name, or null if the session does not exist or its recording has not been completed.
+     * @throws StorageException if the query fails.
+     */
+    public String getRecordingFileName(int monitoringSessionID) throws StorageException {
+        String sql = "SELECT recording_file FROM monitoring_sessions WHERE monitoring_session_id = ?";
+
+        try (Connection conn = connection.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setInt(1, monitoringSessionID);
+            try (ResultSet rs = pstmt.executeQuery()) {
+                if (!rs.next()) {
+                    return null; // the session does not exist
+                }
+                return rs.getString("recording_file"); // null if the recording has not been completed
+            }
+        } catch (SQLException e) {
+            throw new StorageException("Error reading the recording file of monitoring session ID: " + monitoringSessionID, e);
         }
     }
 

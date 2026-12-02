@@ -84,7 +84,7 @@ public class DoctorService {
         }
 
         try{
-            return monitoringSessionManager.getMonitoringSessionsByPatientId(patientID);
+            return monitoringSessionManager.getMonitoringSessionsByPatientID(patientID);
         } catch(StorageException e){
             throw new IllegalStateException("Error retrieving monitoring sessions ", e);
         }
@@ -100,7 +100,7 @@ public class DoctorService {
             throw new IllegalArgumentException("Invalid patient ID");
         }
         try{
-            return signsAndSymptomsManager.getSignsAndSymptomsByPatientId(patientID);
+            return signsAndSymptomsManager.getSignsAndSymptomsByPatientID(patientID);
         } catch(StorageException e){
             throw new IllegalStateException("Error retrieving the signs and symptoms questionnaires ", e);
         }
@@ -155,7 +155,7 @@ public class DoctorService {
             throw new IllegalArgumentException("Invalid monitoring session ID");
         }
         try{
-            return monitoringSessionManager.getMonitoringSessionById(monitoringSessionID);
+            return monitoringSessionManager.getMonitoringSessionByID(monitoringSessionID);
         } catch(StorageException e){
             throw new IllegalStateException("Error retrieving the monitoring session ", e);
         }

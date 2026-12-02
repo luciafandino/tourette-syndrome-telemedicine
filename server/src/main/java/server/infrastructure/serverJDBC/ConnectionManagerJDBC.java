@@ -144,8 +144,7 @@ public class ConnectionManagerJDBC {
                 end_time TEXT NOT NULL,
                 state TEXT NOT NULL,
                 signal_measured TEXT NOT NULL,
-                ecg_file TEXT, -- name of the CSV file with the ECG signal (NULL until the server has received it)
-                emg_file TEXT, -- name of the CSV file with the EMG signal (NULL until the server has received it)
+                recording_file TEXT, -- name of the CSV file with the EMG and/or ECG signal/s (NULL until the server has received it)
                 doctor_feedback TEXT, -- comment of the doctor about this monitoring (NULL until the doctor writes one)
                 feedback_time TEXT, -- date and time of the last change of the comment (yyyy-MM-ddTHH:mm:ss)
                        
@@ -162,11 +161,9 @@ public class ConnectionManagerJDBC {
                 for (String sql : tableStatements) {
                     stmt.executeUpdate(sql);
                 }
-                // Databases created before have no signal file columns: we add them without losing any data
-                addColumnIfMissing(connection, "monitoring_sessions", "ecg_file", "TEXT");
-                addColumnIfMissing(connection, "monitoring_sessions", "emg_file", "TEXT");
+                // Databases created before have no signal file column: we add it without losing any data
+                addColumnIfMissing(connection, "monitoring_sessions", "recording_file", "TEXT");
                 // The same for the comment of the doctor (columns added for the doctor application)
-                // TODO CHECK IF WE LEAVE THESE 2 LINES OR NOT
                 addColumnIfMissing(connection, "monitoring_sessions", "doctor_feedback", "TEXT");
                 addColumnIfMissing(connection, "monitoring_sessions", "feedback_time", "TEXT");
                 connection.commit();

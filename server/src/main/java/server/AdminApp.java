@@ -2,11 +2,14 @@ package server;
 
 import server.exceptions.StorageException;
 import server.infrastructure.network.HospitalServer;
-import server.controller.ServerController;
 import server.infrastructure.protocol.ServerProtocol;
 import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
+import server.service.AdminService;
 import server.service.AuthenticationService;
+import server.service.DoctorService;
 import server.service.MonitoringService;
+import server.service.PatientService;
+import server.service.SignalFileGenerator;
 import server.ui.controller.AdminController;
 import server.ui.view.AppFrame;
 
@@ -30,40 +33,50 @@ public class AdminApp {
     private static final Path RECORDINGS_FOLDER = Path.of("server", "recordings");
 
     public static void main(String[] args) {
-        int port = readPort(args);
+        final int port = readPort(args);
 
         // Rule: always create Swing components on the Event Dispatch Thread
-        SwingUtilities.invokeLater(() -> {
-            try {
-                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); // the look of the operating system
-            } catch (Exception e) {
-                // If it fails, Swing uses its default look: the window still works
-            }
+        // NOTE: we use an anonymous class (a Runnable without name) whose run() method contains the code to execute
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); // the look of the operating system
+                } catch (Exception e) {
+                    // If it fails, Swing uses its default look: the window still works
+                }
 
-            try {
-                // 1. Database and services (the same objects as in ServerMain)
-                ConnectionManagerJDBC database = new ConnectionManagerJDBC();
-                AuthenticationService authenticationService = new AuthenticationService(database.getUserManager(),
-                        database.getDoctorManager(), database.getPatientManager());
-                ClinicalService clinicalService = new ClinicalService(database.getSignManager(), database.getSessionManager());
-                MonitoringService storageService = new MonitoringService(RECORDINGS_FOLDER,
-                        database.getSessionManager(), database.getPatientManager());
+                try {
+                    // 1. Database and services (ONE object of each, shared by all the clients)
+                    ConnectionManagerJDBC database = new ConnectionManagerJDBC();
+                    AuthenticationService authenticationService = new AuthenticationService(database.getUserManager(),
+                            database.getDoctorManager(), database.getPatientManager());
+                    PatientService patientService = new PatientService(database.getDoctorManager(), database.getPatientManager());
+                    DoctorService doctorService = new DoctorService(database.getDoctorManager(), database.getPatientManager(),
+                            database.getSignManager(), database.getSessionManager());
+                    SignalFileGenerator signalFileGenerator = new SignalFileGenerator(RECORDINGS_FOLDER);
+                    MonitoringService monitoringService = new MonitoringService(database.getSessionManager(),
+                            database.getSignManager(), database.getPatientManager(), signalFileGenerator);
+                    AdminService adminService = new AdminService(database.getUserManager(), database.getDoctorManager(),
+                            authenticationService);
 
-                // 2. The server: one ServerProtocol for everybody, one new ServerController for each patient
-                ServerProtocol serverProtocol = new ServerProtocol();
-                HospitalServer server = new HospitalServer(port, () -> new ServerController(serverProtocol,
-                        authenticationService, clinicalService, storageService));
+                    // 2. The server: one ServerProtocol for everybody. HospitalServer creates one new ServerController
+                    //for each client that connects
+                    ServerProtocol serverProtocol = new ServerProtocol();
+                    HospitalServer server = new HospitalServer(port, serverProtocol, authenticationService, patientService,
+                            doctorService, monitoringService);
 
-                // 3. The window (MVC: the controller knows the frame, the views call the controller)
-                AdminController adminController = new AdminController(database, authenticationService, server);
-                AppFrame appFrame = new AppFrame(adminController);
-                adminController.setAppFrame(appFrame);
-                adminController.showLoginPanel();
-                appFrame.setVisible(true);
+                    // 3. The window (MVC: the controller knows the frame, the views call the controller)
+                    AdminController adminController = new AdminController(server, adminService);
+                    AppFrame appFrame = new AppFrame(adminController);
+                    adminController.setAppFrame(appFrame);
+                    adminController.showLoginPanel();
+                    appFrame.setVisible(true);
 
-            } catch (StorageException e) {
-                JOptionPane.showMessageDialog(null, "The server cannot open its database:\n" + e.getMessage(),
-                        "TicTrack server", JOptionPane.ERROR_MESSAGE);
+                } catch (StorageException e) {
+                    JOptionPane.showMessageDialog(null, "The server cannot open its database:\n" + e.getMessage(),
+                            "TicTrack server", JOptionPane.ERROR_MESSAGE);
+                }
             }
         });
     }

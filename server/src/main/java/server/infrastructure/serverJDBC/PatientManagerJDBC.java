@@ -253,7 +253,7 @@ public class PatientManagerJDBC {
 
         List<MonitoringSession> sessionsOfPatient = new ArrayList<>();
         try {
-            sessionsOfPatient = msmJDBC.getMonitoringSessionsByPatientId(id);
+            sessionsOfPatient = msmJDBC.getMonitoringSessionsByPatientID(id);
         } catch (StorageException e) {
             throw new RuntimeException(e);
         }

@@ -11,26 +11,12 @@ import server.model.MonitoringBlock;
 import server.infrastructure.serverJDBC.MonitoringSessionManagerJDBC;
 import server.infrastructure.serverJDBC.PatientManagerJDBC;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.text.Normalizer;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 import static server.infrastructure.protocol.ServerProtocol.ECG_CHANNEL;
 import static server.infrastructure.protocol.ServerProtocol.EMG_CHANNEL;
-import static server.infrastructure.protocol.ServerProtocol.FRAMES_PER_BLOCK;
-import static server.infrastructure.protocol.ServerProtocol.SAMPLING_FREQUENCY;
 import static server.infrastructure.protocol.ServerProtocol.TOTAL_BLOCKS;
-import static server.infrastructure.protocol.ServerProtocol.TOTAL_FRAMES;
 
 /**
  * This class is responsible for managing questionnaires, monitoring sessions, physiological recording submissions
@@ -323,7 +309,7 @@ public class MonitoringService {
             throw new IllegalArgumentException("Invalid monitoring session ID");
         }
 
-        MonitoringSession monitoringSession = monitoringSessionManager.getMonitoringSessionById(monitoringSessionID);
+        MonitoringSession monitoringSession = monitoringSessionManager.getMonitoringSessionByID(monitoringSessionID);
 
         if (monitoringSession == null) {
             throw new IllegalArgumentException("The monitoring session does not exist");

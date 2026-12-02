@@ -19,7 +19,7 @@ The repository is organized into three main modules communicating over TCP socke
 
 | Module | Entry Point(s)                                           | Description                                                                                                                                                                                                                                                                         |
 | :--- |:---------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`server`** | `ServerMain` (Command Line Interface) / `AdminApp` (GUI) | Central multi-threaded server listening on port `9000`. Handles authentication, request routing, SQLite database persistence, physiological recording storage, and administrator controls (starting/stopping the server, viewing connected clients, and approving doctor accounts). |
+| **`server`** | `AdminApp` (GUI) | Central multi-threaded server listening on port `9000`. Handles authentication, request routing, SQLite database persistence, physiological recording storage, and administrator controls (starting/stopping the server, viewing connected clients, and approving doctor accounts). |
 | **`patient-client`** | `PatientApp` (GUI)                                       | Desktop Swing application for patients to register, log in, update account settings, submit signs and symptoms questionnaires, acquire 10-minute ECG/EMG sessions via BITalino (60,000 frames at 100 Hz), export PDF reports, and select or view their assigned doctor.             |
 | **`doctor-client`** | `DoctorApp` (GUI)                                        | Desktop Swing application for doctors to register (pending administrator approval), log in, browse assigned patients, inspect ECG/EMG signals and pre-monitoring questionnaires, and save clinical comments.                                                                        |
 
@@ -42,9 +42,7 @@ cd tourette-syndrome-telemedicine
 ```
 
 ### 2. Start the Server
- Start the server before launching the patient or doctor applications. Run either ServerMain or AdminApp (do not run both simultaneously, as both use port 9000)
- - Run ServerMain for console mode (CLI; Command Line Interface)
- - Run AdminApp for GUI (Graphical User Interface)
+ Start the server before launching the patient or doctor applications. Run AdminApp to see the Admin's GUI (Graphical User Interface)
 
 ### 3. Start the Client Applications
  - Start patient-client -> PatientApp for registering as a patient.

@@ -2,6 +2,7 @@ package server.infrastructure.serverJDBC;
 
 import server.exceptions.StorageException;
 import server.model.SignsAndSymptoms;
+import server.model.enums.MonitoringState;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -100,9 +101,40 @@ public class SignsAndSymptomsManagerJDBC {
     }
 
     /**
+     * Retrieves the "signs and symptoms" questionnaires of a patient whose monitoring session has been COMPLETED
+     * (the newest first). A questionnaire whose recording failed or was never sent is not returned.
+     * NOTE: the JOIN links each questionnaire with its monitoring session (monitoring_sessions.signs_and_symptoms_id).
+     * @param patientID ID of the patient.
+     * @return list of questionnaires of completed monitoring sessions (empty if there are none).
+     * @throws StorageException if the query fails.
+     */
+    public List<SignsAndSymptoms> getCompletedQuestionnairesByPatientId(int patientID) throws StorageException {
+        List<SignsAndSymptoms> questionnaires = new ArrayList<>();
+        String sql = "SELECT signs_and_symptoms.* FROM signs_and_symptoms "
+                + "JOIN monitoring_sessions ON monitoring_sessions.signs_and_symptoms_id = signs_and_symptoms.symptom_id "
+                + "WHERE signs_and_symptoms.patient_id = ? AND monitoring_sessions.state = ? "
+                + "ORDER BY signs_and_symptoms.symptom_id DESC";
+
+        try (Connection conn = connection.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setInt(1, patientID);
+            pstmt.setString(2, MonitoringState.COMPLETED_MONITORING.name());
+            try (ResultSet rs = pstmt.executeQuery()) {
+                while (rs.next()) {
+                    questionnaires.add(mapResultSetToSignsAndSymptoms(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new StorageException("Error retrieving the completed questionnaires of patient ID: " + patientID, e);
+        }
+        return questionnaires;
+    }
+
+    /**
      * Retrieves all "signs and symptoms" questionnaire associated with a specific patient.
      */
-    public List<SignsAndSymptoms> getSignsAndSymptomsByPatientId(int patientID) throws StorageException {
+    public List<SignsAndSymptoms> getSignsAndSymptomsByPatientID(int patientID) throws StorageException {
         List<SignsAndSymptoms> sessions = new ArrayList<>();
         String sql = "SELECT * FROM signs_and_symptoms WHERE patient_id = ?";
 
