@@ -1,8 +1,8 @@
-package server.network;
+package server.controller;
 
 import com.google.gson.JsonObject;
 import server.exceptions.InvalidInputException;
-import server.exceptions.ServerProtocolException;
+import server.infrastructure.protocol.ServerProtocolException;
 import server.exceptions.StorageException;
 import server.model.Doctor;
 import server.model.MonitoringSession;
@@ -10,18 +10,20 @@ import server.model.Patient;
 import server.model.SignsAndSymptoms;
 import server.model.User;
 import server.model.enums.AccountStatus;
-import server.protocol.MonitoringBlock;
-import server.protocol.ServerProtocol;
-import server.protocol.ServerProtocol.ChooseDoctorRequest;
-import server.protocol.ServerProtocol.ClientRequest;
-import server.protocol.ServerProtocol.DoctorRegistrationRequest;
-import server.protocol.ServerProtocol.FeedbackRequest;
-import server.protocol.ServerProtocol.LoginRequest;
-import server.protocol.ServerProtocol.SignalRequest;
-import server.protocol.ServerProtocol.UpdatePatientInfoRequest;
+import server.model.MonitoringBlock;
+import server.infrastructure.logging.ServerLog;
+import server.infrastructure.protocol.ServerProtocol;
+import server.infrastructure.protocol.ServerProtocol.ChooseDoctorRequest;
+import server.infrastructure.protocol.ServerProtocol.ClientRequest;
+import server.infrastructure.protocol.ServerProtocol.DoctorRegistrationRequest;
+import server.infrastructure.protocol.ServerProtocol.FeedbackRequest;
+import server.infrastructure.protocol.ServerProtocol.LoginRequest;
+import server.infrastructure.protocol.ServerProtocol.SignalRequest;
+import server.infrastructure.protocol.ServerProtocol.UpdatePatientInfoRequest;
 import server.service.AuthenticationService;
-import server.service.ClinicalService;
-import server.service.MonitoringStorageService;
+import server.service.DoctorService;
+import server.service.MonitoringService;
+import server.service.PatientService;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -32,41 +34,15 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Class that coordinates incoming client requests on the server's side: receives raw JSON request
- * messages from the ClientHandler, validates and parses them through ServerProtocol, uses the service
- * layer of the server (for operations such as DB retrieval or insertion), and returns serialized JSON
- * responses.
- * <p>
- * There is ONE ServerController for each connected client (HospitalServer creates a new one for every
- * accepted connection). That is why it can remember the state of its own connection:
- * <ul>
- *     <li>registeredUserID: the account created with USER_REGISTRATION, waiting for CLIENT_REGISTRATION</li>
- *     <li>loggedInPatientID: the patient that did LOGIN on this connection</li>
- *     <li>loggedInDoctorID: the doctor that did DOCTOR_LOGIN on this connection (doctor application)</li>
- * </ul>
- * One connection has at most one logged-in user: a new LOGIN or DOCTOR_LOGIN closes the previous session.
- * <p>
- * Access rules:
- * <ul>
- *     <li>USER_REGISTRATION, CLIENT_REGISTRATION, LOGIN, DOCTOR_REGISTRATION and DOCTOR_LOGIN can be used without
- *     logging in.</li>
- *     <li>The other patient actions need a LOGIN, and a patient can only send or read his/her own data (the
- *     patientID of the request must be the logged-in patient).</li>
- *     <li>SUBMIT_SIGNS_AND_SYMPTOMS and SUBMIT_MONITORING_SESSION also need a chosen doctor (CHOOSE_DOCTOR), so that
- *     every questionnaire and recording has a doctor who can review it.</li>
- *     <li>The other doctor actions need a DOCTOR_LOGIN (only doctors approved by the administrator can log in), and a
- *     doctor can only read and comment on the data of the patients that chose him/her as their doctor.</li>
- * </ul>
- * <p>
- * handleRequest() never throws an exception: every problem becomes an ERROR response with an explanation in
- * "info", so a wrong message never stops the thread of the client nor the server.
+ * This class is responsible for coordinating incoming network request operations.
  */
 public class ServerController {
 
     private final ServerProtocol serverProtocol;
     private final AuthenticationService authenticationService;
-    private final ClinicalService clinicalService;
-    private final MonitoringStorageService monitoringStorageService;
+    private final PatientService patientService;
+    private final DoctorService doctorService;
+    private final MonitoringService monitoringService;
 
     // State of THIS connection only
     private Integer registeredUserID = null;
@@ -81,15 +57,15 @@ public class ServerController {
      *
      * @param serverProtocol           converts JSON to objects and objects to JSON
      * @param authenticationService    accounts, login, patients and doctors
-     * @param clinicalService          questionnaires and monitoring sessions
-     * @param monitoringStorageService writes the received signal blocks in CSV files
+     * @param monitoringService writes the received signal blocks in CSV files
      */
-    public ServerController(ServerProtocol serverProtocol, AuthenticationService authenticationService,
-                            ClinicalService clinicalService, MonitoringStorageService monitoringStorageService) {
+    public ServerController(ServerProtocol serverProtocol, AuthenticationService authenticationService, PatientService patientService,
+                            DoctorService doctorService, MonitoringService monitoringService) {
         this.serverProtocol = Objects.requireNonNull(serverProtocol, "The server protocol cannot be null");
         this.authenticationService = Objects.requireNonNull(authenticationService, "The authentication service cannot be null");
-        this.clinicalService = Objects.requireNonNull(clinicalService, "The clinical service cannot be null");
-        this.monitoringStorageService = Objects.requireNonNull(monitoringStorageService, "The storage service cannot be null");
+        this.doctorService = Objects.requireNonNull(doctorService, "The doctor service cannot be null");
+        this.patientService = Objects.requireNonNull(patientService, "The patient service cannot be null");
+        this.monitoringService = Objects.requireNonNull(monitoringService, "The storage service cannot be null");
     }
 
     /**
@@ -134,7 +110,7 @@ public class ServerController {
      */
     public void connectionClosed() {
         for (int monitoringSessionID : recordingsStartedHere) {
-            if (monitoringStorageService.cancelRecordingsOfSession(monitoringSessionID)) {
+            if (monitoringService.cancelRecordingsOfSession(monitoringSessionID)) {
                 ServerLog.info(clientName + ": unfinished recording of session " + monitoringSessionID
                         + " cancelled (the client disconnected)");
             }
@@ -193,7 +169,7 @@ public class ServerController {
         User user = serverProtocol.parseUserRegistration(data);
         // The patient went back from step 2 and did step 1 again: the previous unfinished account is replaced
         cancelUnfinishedRegistration();
-        int userID = authenticationService.RegisterUser(user); // IllegalArgumentException if the username is used
+        int userID = authenticationService.registerUser(user); // IllegalArgumentException if the username is used
         registeredUserID = userID; // only this connection can now complete the registration of this account
         ServerLog.info(clientName + ": USER_REGISTRATION OK (new user " + userID + ")");
         return serverProtocol.okResponseWithID(ServerProtocol.USER_REGISTRATION, "userID", userID);
@@ -231,7 +207,7 @@ public class ServerController {
         SignsAndSymptoms questionnaire = serverProtocol.parseSignsAndSymptoms(data);
         requireOwnData(questionnaire.getPatientID());
         requireChosenDoctor(questionnaire.getPatientID());
-        int signsAndSymptomsID = clinicalService.submitSignsAndSymptoms(questionnaire);
+        int signsAndSymptomsID = patientService.submitSignsAndSymptoms(questionnaire);
         ServerLog.info(clientName + ": SUBMIT_SIGNS_AND_SYMPTOMS OK (questionnaire " + signsAndSymptomsID + ")");
         return serverProtocol.okResponseWithID(ServerProtocol.SUBMIT_SIGNS_AND_SYMPTOMS, "signsAndSymptomsID", signsAndSymptomsID);
     }
@@ -244,18 +220,18 @@ public class ServerController {
         requireChosenDoctor(monitoringSession.getPatientID());
 
         // The questionnaire of the session must exist and belong to the same patient
-        SignsAndSymptoms questionnaire = clinicalService.getSignsAndSymptomsById(monitoringSession.getSignsAndSymptomsID());
+        SignsAndSymptoms questionnaire = doctorService.getSignsAndSymptomsById(monitoringSession.getSignsAndSymptomsID());
         if (questionnaire == null || questionnaire.getPatientID() != loggedInPatientID) {
             throw new IllegalArgumentException("The questionnaire of this monitoring session was not found");
         }
         // One questionnaire = one monitoring session (signs_and_symptoms_id is UNIQUE in the table)
-        boolean alreadyUsed = clinicalService.getMonitoringSessions(loggedInPatientID).stream()
+        boolean alreadyUsed = doctorService.getPatientsMonitoringSessions(loggedInPatientID).stream()
                 .anyMatch(existing -> monitoringSession.getSignsAndSymptomsID().equals(existing.getSignsAndSymptomsID()));
         if (alreadyUsed) {
             throw new IllegalArgumentException("This questionnaire already has a monitoring session. Please fill in a new questionnaire");
         }
 
-        int monitoringSessionID = clinicalService.submitMonitoringSession(monitoringSession);
+        int monitoringSessionID = patientService.submitMonitoringSession(monitoringSession);
         ServerLog.info(clientName + ": SUBMIT_MONITORING_SESSION OK (session " + monitoringSessionID + ", "
                 + monitoringSession.getSignalMeasured() + ")");
         return serverProtocol.okResponseWithID(ServerProtocol.SUBMIT_MONITORING_SESSION, "monitoringSessionID", monitoringSessionID);
@@ -266,15 +242,15 @@ public class ServerController {
         int patientID = requireLoggedIn();
         MonitoringBlock block = serverProtocol.parseMonitoringBlock(data);
 
-        Path finishedFile = monitoringStorageService.storeBlock(patientID, block);
+        Path finishedFile = monitoringService.storeBlock(patientID, block);
 
-        if (block.blockIndex() == 0) {
+        if (block.getBlockIndex() == 0) {
             // remembered only after storeBlock accepted it, so it is surely a session of this patient
-            recordingsStartedHere.add(block.monitoringSessionID());
-            ServerLog.info(clientName + ": SUBMIT_MONITORING started (session " + block.monitoringSessionID() + ")");
+            recordingsStartedHere.add(block.getMonitoringSessionID());
+            ServerLog.info(clientName + ": SUBMIT_MONITORING started (session " + block.getMonitoringSessionID() + ")");
         }
         if (finishedFile != null) {
-            recordingsStartedHere.remove(block.monitoringSessionID());
+            recordingsStartedHere.remove(block.getMonitoringSessionID());
             ServerLog.info(clientName + ": SUBMIT_MONITORING finished, " + ServerProtocol.TOTAL_BLOCKS
                     + " blocks saved in " + finishedFile.getFileName());
         }
@@ -286,14 +262,14 @@ public class ServerController {
         requireLoggedIn();
         int patientID = serverProtocol.parsePatientID(data);
         requireOwnData(patientID);
-        List<MonitoringSession> monitoringSessions = clinicalService.getMonitoringSessions(patientID);
+        List<MonitoringSession> monitoringSessions = doctorService.getPatientsMonitoringSessions(patientID);
         return serverProtocol.okResponseWithObject(ServerProtocol.GET_MONITORING_SESSIONS, monitoringSessions);
     }
 
     /** Returns the doctors that the administrator has approved */
     private String handleGetDoctors() {
         requireLoggedIn();
-        List<Doctor> doctors = authenticationService.getAvailableDoctors();
+        List<Doctor> doctors = patientService.getAvailableDoctors();
         return serverProtocol.okResponseWithObject(ServerProtocol.GET_DOCTORS, doctors);
     }
 
@@ -303,11 +279,11 @@ public class ServerController {
         ChooseDoctorRequest request = serverProtocol.parseChooseDoctor(data);
         requireOwnData(request.patientID());
 
-        Doctor doctor = authenticationService.getDoctorById(request.doctorID());
+        Doctor doctor = doctorService.getDoctorById(request.doctorID());
         if (doctor == null || doctor.getStatus() != AccountStatus.APPROVED) {
             throw new IllegalArgumentException("This doctor is not available");
         }
-        authenticationService.assignDoctorToPatient(request.patientID(), request.doctorID());
+        patientService.assignDoctorToPatient(request.patientID(), request.doctorID());
         ServerLog.info(clientName + ": CHOOSE_DOCTOR OK (doctor " + request.doctorID() + ")");
         return serverProtocol.okResponse(ServerProtocol.CHOOSE_DOCTOR);
     }
@@ -318,7 +294,7 @@ public class ServerController {
         UpdatePatientInfoRequest request = serverProtocol.parseUpdatePatientInfo(data);
         requireOwnData(request.patientID());
 
-        Patient current = authenticationService.getPatientById(request.patientID());
+        Patient current = patientService.getPatientById(request.patientID());
         if (current == null) {
             throw new IllegalStateException("The patient was not found");
         }
@@ -326,7 +302,7 @@ public class ServerController {
         Patient updated = new Patient(request.patientID(), current.getAssignedDoctorID(), request.name(),
                 request.surname(), request.email(), request.dateOfBirth(), request.phoneNumber(),
                 current.getGender(), current.getMonitoringSessionList());
-        authenticationService.updatePatientsData(updated);
+        patientService.updatePatientsData(updated);
         ServerLog.info(clientName + ": UPDATE_PATIENT_INFO OK");
         return serverProtocol.okResponse(ServerProtocol.UPDATE_PATIENT_INFO);
     }
@@ -336,7 +312,7 @@ public class ServerController {
         requireLoggedIn();
         int patientID = serverProtocol.parsePatientID(data);
         requireOwnData(patientID);
-        List<SignsAndSymptoms> questionnaires = clinicalService.getSignsAndSymptomsQuestionnaires(patientID);
+        List<SignsAndSymptoms> questionnaires = doctorService.getPatientsSignsAndSymptomsQuestionnaires(patientID);
         return serverProtocol.okResponseWithObject(ServerProtocol.GET_SIGNS_AND_SYMPTOMS_QUESTIONNAIRES, questionnaires);
     }
 
@@ -365,7 +341,7 @@ public class ServerController {
     /** Returns the patients that chose the logged-in doctor, each one with its monitoring sessions */
     private String handleGetAssignedPatients() {
         int doctorID = requireDoctorLoggedIn();
-        List<Patient> patients = authenticationService.getPatientsOfDoctor(doctorID);
+        List<Patient> patients = doctorService.getAssignedPatients(doctorID);
         return serverProtocol.okResponseWithObject(ServerProtocol.GET_ASSIGNED_PATIENTS, patients);
     }
 
@@ -374,7 +350,7 @@ public class ServerController {
         requireDoctorLoggedIn();
         int patientID = serverProtocol.parsePatientID(data);
         requireOwnPatient(patientID);
-        List<SignsAndSymptoms> questionnaires = new ArrayList<>(clinicalService.getSignsAndSymptomsQuestionnaires(patientID));
+        List<SignsAndSymptoms> questionnaires = new ArrayList<>(doctorService.getPatientsSignsAndSymptomsQuestionnaires(patientID));
         questionnaires.sort(Comparator.comparing(SignsAndSymptoms::getSignsAndSymptomsID).reversed());
         return serverProtocol.okResponseWithObject(ServerProtocol.GET_PATIENT_SIGNS_AND_SYMPTOMS, questionnaires);
     }
@@ -384,7 +360,7 @@ public class ServerController {
         requireDoctorLoggedIn();
         int patientID = serverProtocol.parsePatientID(data);
         requireOwnPatient(patientID);
-        List<MonitoringSession> monitoringSessions = clinicalService.getMonitoringSessions(patientID);
+        List<MonitoringSession> monitoringSessions = doctorService.getPatientsMonitoringSessions(patientID);
         return serverProtocol.okResponseWithObject(ServerProtocol.GET_PATIENT_MONITORING_SESSIONS, monitoringSessions);
     }
 
@@ -393,7 +369,7 @@ public class ServerController {
         requireDoctorLoggedIn();
         SignalRequest request = serverProtocol.parseSignalRequest(data);
         requireSessionOfOwnPatient(request.monitoringSessionID());
-        int[] values = monitoringStorageService.readSignal(request.monitoringSessionID(), request.signal());
+        int[] values = monitoringService.readSignal(request.monitoringSessionID(), request.signal());
         ServerLog.info(clientName + ": GET_MONITORING_SIGNAL OK (session " + request.monitoringSessionID() + ", "
                 + request.signal() + ", " + values.length + " samples)");
         return serverProtocol.okSignalResponse(request.monitoringSessionID(), request.signal(), values);
@@ -404,7 +380,7 @@ public class ServerController {
         requireDoctorLoggedIn();
         FeedbackRequest request = serverProtocol.parseFeedback(data);
         requireSessionOfOwnPatient(request.monitoringSessionID());
-        clinicalService.saveDoctorFeedback(request.monitoringSessionID(), request.feedback());
+        doctorService.saveDoctorFeedback(request.monitoringSessionID(), request.feedback());
         ServerLog.info(clientName + ": SUBMIT_FEEDBACK OK (session " + request.monitoringSessionID() + ")");
         return serverProtocol.okResponse(ServerProtocol.SUBMIT_FEEDBACK);
     }
@@ -433,7 +409,7 @@ public class ServerController {
      * patients that chose that doctor).
      */
     private void requireChosenDoctor(int patientID) {
-        Patient patient = authenticationService.getPatientById(patientID);
+        Patient patient = patientService.getPatientById(patientID);
         if (patient == null || patient.getAssignedDoctorID() <= 0) {
             throw new IllegalStateException("Please choose your doctor first (Find a doctor) before sending signs, symptoms or recordings");
         }
@@ -473,7 +449,7 @@ public class ServerController {
      */
     private void requireOwnPatient(int patientID) {
         int doctorID = requireDoctorLoggedIn();
-        Patient patient = authenticationService.getPatientById(patientID);
+        Patient patient = patientService.getPatientById(patientID);
         if (patient == null || patient.getAssignedDoctorID() != doctorID) {
             throw new IllegalArgumentException("This patient is not one of your patients");
         }
@@ -482,8 +458,8 @@ public class ServerController {
     /** The session must exist and belong to a patient of the logged-in doctor (one message for both cases) */
     private void requireSessionOfOwnPatient(int monitoringSessionID) {
         int doctorID = requireDoctorLoggedIn();
-        MonitoringSession monitoringSession = clinicalService.getMonitoringSessionById(monitoringSessionID);
-        Patient patient = (monitoringSession == null) ? null : authenticationService.getPatientById(monitoringSession.getPatientID());
+        MonitoringSession monitoringSession = doctorService.getMonitoringSessionById(monitoringSessionID);
+        Patient patient = (monitoringSession == null) ? null : patientService.getPatientById(monitoringSession.getPatientID());
         if (patient == null || patient.getAssignedDoctorID() != doctorID) {
             throw new IllegalArgumentException("This monitoring session is not of one of your patients");
         }

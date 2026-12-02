@@ -4,8 +4,8 @@ import server.exceptions.InvalidInputException;
 import server.model.Doctor;
 import server.model.User;
 import server.model.enums.AccountStatus;
-import server.network.ClientHandler;
-import server.network.ServerLog;
+import server.infrastructure.network.ClientHandler;
+import server.infrastructure.logging.ServerLog;
 import server.ui.controller.AdminController;
 
 import javax.swing.*;

@@ -10,13 +10,12 @@ import server.model.enums.AccountStatus;
 import server.model.enums.DoctorSpecialty;
 import server.model.enums.Gender;
 import server.model.enums.Role;
-import server.network.HospitalServer;
-import server.network.ServerController;
-import server.protocol.ServerProtocol;
-import server.serverJDBC.ConnectionManagerJDBC;
+import server.infrastructure.network.HospitalServer;
+import server.controller.ServerController;
+import server.infrastructure.protocol.ServerProtocol;
+import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
 import server.service.AuthenticationService;
-import server.service.ClinicalService;
-import server.service.MonitoringStorageService;
+import server.service.MonitoringService;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,7 +47,7 @@ class AdminControllerTest {
         authenticationService = new AuthenticationService(database.getUserManager(), database.getDoctorManager(),
                 database.getPatientManager());
         ClinicalService clinicalService = new ClinicalService(database.getSignManager(), database.getSessionManager());
-        MonitoringStorageService storageService = new MonitoringStorageService(folder.resolve("recordings"),
+        MonitoringService storageService = new MonitoringService(folder.resolve("recordings"),
                 database.getSessionManager(), database.getPatientManager());
         ServerProtocol serverProtocol = new ServerProtocol();
         server = new HospitalServer(0, () -> new ServerController(serverProtocol, authenticationService,
@@ -122,7 +121,7 @@ class AdminControllerTest {
 
     @Test
     void administratorApprovesWaitingDoctors() throws Exception {
-        int doctorID = authenticationService.RegisterUser(new User("dr.perez", "Doctor2026!", Role.DOCTOR));
+        int doctorID = authenticationService.registerUser(new User("dr.perez", "Doctor2026!", Role.DOCTOR));
         database.getDoctorManager().insertDoctor(new Doctor(doctorID, "Juan", "Perez", "juan@tictrack.demo",
                 DoctorSpecialty.NEUROLOGY, Gender.MALE, AccountStatus.PENDING_APPROVAL));
 

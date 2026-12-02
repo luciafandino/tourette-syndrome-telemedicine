@@ -1,7 +1,7 @@
 package org.tourette.server.security;
 
 import org.junit.jupiter.api.Test;
-import server.service.security.PasswordHasher;
+import server.infrastructure.security.PasswordHasher;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;

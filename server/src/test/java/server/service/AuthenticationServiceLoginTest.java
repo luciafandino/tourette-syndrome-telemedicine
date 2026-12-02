@@ -7,11 +7,11 @@ import server.model.Patient;
 import server.model.User;
 import server.model.enums.Gender;
 import server.model.enums.Role;
-import server.serverJDBC.ConnectionManagerJDBC;
-import server.serverJDBC.DoctorManagerJDBC;
-import server.serverJDBC.PatientManagerJDBC;
-import server.serverJDBC.UserManagerJDBC;
-import server.service.security.PasswordHasher;
+import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
+import server.infrastructure.serverJDBC.DoctorManagerJDBC;
+import server.infrastructure.serverJDBC.PatientManagerJDBC;
+import server.infrastructure.serverJDBC.UserManagerJDBC;
+import server.infrastructure.security.PasswordHasher;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -67,7 +67,7 @@ class AuthenticationServiceLoginTest {
 
     @Test
     void registrationStoresOnlySaltAndHash() throws Exception {
-        int userId = authenticationService.RegisterUser(new User("ana", PASSWORD, Role.PATIENT));
+        int userId = authenticationService.registerUser(new User("ana", PASSWORD, Role.PATIENT));
         assertTrue(userId > 0);
 
         try (Connection connection = connectionManager.getConnection();
@@ -87,14 +87,14 @@ class AuthenticationServiceLoginTest {
 
     @Test
     void sameUsernameCannotRegisterTwice() {
-        authenticationService.RegisterUser(new User("ana", PASSWORD, Role.PATIENT));
+        authenticationService.registerUser(new User("ana", PASSWORD, Role.PATIENT));
         assertThrows(IllegalArgumentException.class,
-                () -> authenticationService.RegisterUser(new User("ana", "Other2026!", Role.PATIENT)));
+                () -> authenticationService.registerUser(new User("ana", "Other2026!", Role.PATIENT)));
     }
 
     @Test
     void loginWithCorrectPasswordReturnsThePatient() throws Exception {
-        int userId = authenticationService.RegisterUser(new User("ana", PASSWORD, Role.PATIENT));
+        int userId = authenticationService.registerUser(new User("ana", PASSWORD, Role.PATIENT));
         authenticationService.registerPatient(new Patient(userId, "Ana", "Garcia", "ana@example.com",
                 LocalDate.of(2004, 3, 15), "600123456", Gender.FEMALE));
 
@@ -107,7 +107,7 @@ class AuthenticationServiceLoginTest {
 
     @Test
     void wrongPasswordIsRejected() {
-        authenticationService.RegisterUser(new User("ana", PASSWORD, Role.PATIENT));
+        authenticationService.registerUser(new User("ana", PASSWORD, Role.PATIENT));
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> authenticationService.loginPatient("ana", "tics2026!"));
@@ -124,7 +124,7 @@ class AuthenticationServiceLoginTest {
 
     @Test
     void doctorCannotLogInThroughThePatientApp() {
-        authenticationService.RegisterUser(new User("drlopez", PASSWORD, Role.DOCTOR));
+        authenticationService.registerUser(new User("drlopez", PASSWORD, Role.DOCTOR));
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> authenticationService.loginPatient("drlopez", PASSWORD));

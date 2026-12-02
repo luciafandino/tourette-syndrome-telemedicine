@@ -1,5 +1,5 @@
 
-package server.protocol;
+package server.infrastructure.protocol;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -12,17 +12,13 @@ import com.google.gson.TypeAdapter;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import server.exceptions.InvalidInputException;
-import server.exceptions.ServerProtocolException;
-import server.model.MonitoringSession;
-import server.model.Patient;
-import server.model.SignsAndSymptoms;
-import server.model.User;
+import server.model.*;
 import server.model.enums.DoctorSpecialty;
 import server.model.enums.Gender;
 import server.model.enums.MonitoringState;
 import server.model.enums.Role;
 import server.model.enums.SignalMeasured;
-import server.service.security.InputValidator;
+import server.InputValidator;
 
 import java.io.IOException;
 import java.time.LocalDate;

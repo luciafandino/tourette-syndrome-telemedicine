@@ -1,4 +1,4 @@
-package server.service.security;
+package server;
 
 
 import java.time.LocalDate;

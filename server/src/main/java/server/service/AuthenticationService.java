@@ -8,25 +8,23 @@ import server.model.enums.AccountStatus;
 import server.model.enums.DoctorSpecialty;
 import server.model.enums.Gender;
 import server.model.enums.Role;
-import server.serverJDBC.DoctorManagerJDBC;
-import server.serverJDBC.PatientManagerJDBC;
-import server.serverJDBC.UserManagerJDBC;
-import server.service.security.PasswordHasher;
+import server.infrastructure.serverJDBC.DoctorManagerJDBC;
+import server.infrastructure.serverJDBC.PatientManagerJDBC;
+import server.infrastructure.serverJDBC.UserManagerJDBC;
+import server.infrastructure.security.PasswordHasher;
 
 import java.util.List;
 
 /**
- * Class responsible for handling authentication, account/profile registration, doctor assignment, and patient profile updates
- * on the server.
+ * Class responsible for handling user registration, login, password modification and unfinished registration management.
  */
 public class AuthenticationService {
-
     private final UserManagerJDBC userManager;
     private final DoctorManagerJDBC doctorManager;
     private final PatientManagerJDBC patientManager;
 
     /**
-     * Constructor for the AuthService class that initialises the managers for those tables involved in user authentication
+     * Constructor for the AuthenticationService class that initialises the managers for those tables involved in user authentication
      * operations such as login or registration.
      * @param userManager UserManagerJDBC object.
      * @param doctorManager DoctorManagerJDBC object.
@@ -44,7 +42,7 @@ public class AuthenticationService {
      * @param user User object with the username, the typed password and the role.
      * @return the generated user ID.
      */
-    public int RegisterUser(User user){
+    public int registerUser(User user){
         // First, we check that all the fields are initialized using the validateNotBlank private method
         validateNotBlank(user.getUsername(), "Username is required");
         validateNotBlank(user.getPassword(), "Password is required");
@@ -93,21 +91,44 @@ public class AuthenticationService {
     }
 
     /**
-     * Method that deletes an account whose registration was never finished: USER_REGISTRATION (step 1) created it,
-     * but CLIENT_REGISTRATION (step 2) never arrived, for example because the patient closed the application in the
-     * middle. Without this, the username would stay blocked ("Username already used") and the login would always say
-     * that the registration is not complete. Accounts that already have patient data are never deleted.
-     * @param userID ID of the account created in step 1.
-     * @return true if the account was deleted.
+     * Method that registers a new doctor from the doctor application (DOCTOR_REGISTRATION). It creates the account
+     * (username + hashed password, role DOCTOR) and the doctor profile in one step. The profile is PENDING_APPROVAL:
+     * the doctor cannot log in until the administrator approves it in the server window, so nobody can become a
+     * doctor of the hospital only by registering.
+     * If the profile cannot be saved, the account is deleted again, so the username is not blocked.
+     * @param user User object with role DOCTOR, the username and the typed password.
+     * @param name name of the doctor.
+     * @param surname surname of the doctor.
+     * @param email email of the doctor.
+     * @param doctorSpecialty specialty of the doctor.
+     * @param gender gender of the doctor.
+     * @return the generated doctor ID (the same as its user ID).
      */
-    public boolean cancelUnfinishedRegistration(int userID){
+    public int registerDoctor(User user, String name, String surname, String email, DoctorSpecialty doctorSpecialty, Gender gender){
+        if(user == null || user.getRole() != Role.DOCTOR){
+            throw new IllegalArgumentException("Only DOCTOR accounts can be registered as doctors");
+        }
+        validateNotBlank(name, "Name is required");
+        validateNotBlank(surname, "Surname is required");
+        validateNotBlank(email, "Email is required");
+        if(doctorSpecialty == null || gender == null){
+            throw new IllegalArgumentException("Specialty and gender are required");
+        }
+
+        int doctorID = registerUser(user); // step 1: the account (checks the username and hashes the password)
         try {
-            if (patientManager.getPatientByUserId(userID) != null) {
-                return false; // the registration was finished: nothing to delete
-            }
-            return userManager.deleteUser(userID);
+            // step 2: the doctor profile, waiting for the administrator
+            doctorManager.insertDoctor(new Doctor(doctorID, name, surname, email, doctorSpecialty, gender,
+                    AccountStatus.PENDING_APPROVAL));
+            return doctorID;
         } catch(StorageException e){
-            throw new IllegalStateException("Error cancelling the unfinished registration ", e);
+            // Undo step 1, so the doctor can try again with the same username
+            try {
+                userManager.deleteUser(doctorID);
+            } catch(StorageException deleteError){
+                e.addSuppressed(deleteError);
+            }
+            throw new IllegalStateException("The doctor could not be registered. Please try again later", e);
         }
     }
 
@@ -140,144 +161,6 @@ public class AuthenticationService {
             return patientManager.getPatientByUserId(user.getUserID());
         } catch(StorageException e){
             throw new IllegalStateException("Error finding user ", e);
-        }
-    }
-
-    /**
-     * Method tht retrieves the list of approved doctors.
-     * @return a list of Doctor objects.
-     */
-    public List<Doctor> getAvailableDoctors(){
-        try {
-            return doctorManager.getListOfDoctorsByStatus(AccountStatus.APPROVED);
-        } catch(StorageException e){
-            throw new IllegalStateException("Error finding doctors ", e);
-        }
-    }
-
-    /**
-     * Doctor that receives two IDS (one of a patient and another one of a doctor and sets the received doctor ID as
-     * the ID of the assigned doctor field of Patient of patientID received within the patients tble.
-     * @param patientID int variable that contains the ID of the patient.
-     * @param doctorID int variable that contains the ID of the doctor.
-     */
-    public void assignDoctorToPatient(int patientID, int doctorID){
-        // First, we check that both received IDs are valid
-        if(patientID <= 0 ){
-            throw new IllegalArgumentException("Invalid patient ID");
-        } else if(doctorID <= 0){
-            throw new IllegalArgumentException("Invalid doctor ID");
-        }
-        try {
-            boolean doctorAssignedSuccessfully = patientManager.updateAssignedDoctor(patientID, doctorID);
-
-            if(!doctorAssignedSuccessfully){
-                throw new IllegalStateException("Error assigning the doctor ");
-            }
-
-        } catch(StorageException e){
-            throw new IllegalStateException("Error assigning the doctor ", e);
-        }
-    }
-
-    /**
-     * Method that receives a Patient instance and calls the appropriate method of PatientManagerJDBC to update the patient's data.
-     * If the operation is unsuccessful, then we throw an exception.
-     * @param patient Patient object that contains the information we wan to update in the database.
-     */
-    public void updatePatientsData(Patient patient){
-        // First, we check that all the fields are initialized using the validateNotBlank private method
-        validateNotBlank(patient.getName(), "Name is required");
-        validateNotBlank(patient.getSurname(), "Surname is required");
-        validateNotBlank(patient.getEmail(), "Email is required");
-        validateNotBlank(patient.getPhoneNumber(), "Phone number is requires");
-        validateNotBlank(patient.getDateOfBirth().toString(), "Date of birth is required");
-        validateNotBlank(patient.getGender().toString(), "Gender is required");
-
-        try{
-            boolean successfulUpdate = patientManager.updatePatientsData(patient);
-
-            if(!successfulUpdate){
-                throw new IllegalStateException("Error updating the patient's information");
-            }
-        } catch(StorageException e){
-            throw new IllegalStateException("Error assigning the doctor ", e);
-        }
-    }
-
-    /**
-     * Method that returns the data of one patient (used by UPDATE_PATIENT_INFO to keep the fields that do not change).
-     * @param patientID ID of the patient (the same as its user ID).
-     * @return the patient, or null if it does not exist.
-     */
-    public Patient getPatientById(int patientID){
-        if(patientID <= 0){
-            throw new IllegalArgumentException("Invalid patient ID");
-        }
-        try {
-            return patientManager.getPatientByUserId(patientID);
-        } catch(StorageException e){
-            throw new IllegalStateException("Error finding the patient ", e);
-        }
-    }
-
-    /**
-     * Method that returns the data of one doctor (used by CHOOSE_DOCTOR to check that the doctor is approved).
-     * @param doctorID ID of the doctor (the same as its user ID).
-     * @return the doctor, or null if it does not exist.
-     */
-    public Doctor getDoctorById(int doctorID){
-        if(doctorID <= 0){
-            throw new IllegalArgumentException("Invalid doctor ID");
-        }
-        try {
-            return doctorManager.getDoctorByUserId(doctorID);
-        } catch(StorageException e){
-            throw new IllegalStateException("Error finding the doctor ", e);
-        }
-    }
-
-    // Doctor application
-
-    /**
-     * Method that registers a new doctor from the doctor application (DOCTOR_REGISTRATION). It creates the account
-     * (username + hashed password, role DOCTOR) and the doctor profile in one step. The profile is PENDING_APPROVAL:
-     * the doctor cannot log in until the administrator approves it in the server window, so nobody can become a
-     * doctor of the hospital only by registering.
-     * If the profile cannot be saved, the account is deleted again, so the username is not blocked.
-     * @param user User object with role DOCTOR, the username and the typed password.
-     * @param name name of the doctor.
-     * @param surname surname of the doctor.
-     * @param email email of the doctor.
-     * @param doctorSpecialty specialty of the doctor.
-     * @param gender gender of the doctor.
-     * @return the generated doctor ID (the same as its user ID).
-     */
-    public int registerDoctor(User user, String name, String surname, String email, DoctorSpecialty doctorSpecialty, Gender gender){
-        if(user == null || user.getRole() != Role.DOCTOR){
-            throw new IllegalArgumentException("Only DOCTOR accounts can be registered as doctors");
-        }
-        validateNotBlank(name, "Name is required");
-        validateNotBlank(surname, "Surname is required");
-        validateNotBlank(email, "Email is required");
-        if(doctorSpecialty == null || gender == null){
-            throw new IllegalArgumentException("Specialty and gender are required");
-        }
-
-        int doctorID = RegisterUser(user); // step 1: the account (checks the username and hashes the password)
-        try {
-            // step 2: the doctor profile, waiting for the administrator
-            doctorManager.insertDoctor(new Doctor(doctorID, name, surname, email, doctorSpecialty, gender,
-                    AccountStatus.PENDING_APPROVAL));
-            return doctorID;
-        } catch(StorageException e){
-            // Undo step 1, so the doctor can try again with the same username
-            try {
-                userManager.deleteUser(doctorID);
-            } catch(StorageException deleteError){
-                e.addSuppressed(deleteError);
-            }
-            throw new IllegalStateException("The doctor could not be registered. Please try again later", e);
         }
     }
 
@@ -316,20 +199,24 @@ public class AuthenticationService {
     }
 
     /**
-     * Method that returns the patients that chose this doctor (GET_ASSIGNED_PATIENTS).
-     * @param doctorID ID of the logged-in doctor.
-     * @return the patients of the doctor, each one with its monitoring sessions.
+     * Method that deletes an account whose registration was never finished: USER_REGISTRATION (step 1) created it,
+     * but CLIENT_REGISTRATION (step 2) never arrived, for example because the patient closed the application in the
+     * middle. Without this, the username would stay blocked ("Username already used") and the login would always say
+     * that the registration is not complete. Accounts that already have patient data are never deleted.
+     * @param userID ID of the account created in step 1.
+     * @return true if the account was deleted.
      */
-    public List<Patient> getPatientsOfDoctor(int doctorID){
-        if(doctorID <= 0){
-            throw new IllegalArgumentException("Invalid doctor ID");
-        }
+    public boolean cancelUnfinishedRegistration(int userID){
         try {
-            return patientManager.getPatientsByDoctorId(doctorID);
+            if (patientManager.getPatientByUserId(userID) != null) {
+                return false; // the registration was finished: nothing to delete
+            }
+            return userManager.deleteUser(userID);
         } catch(StorageException e){
-            throw new IllegalStateException("Error finding the patients of the doctor ", e);
+            throw new IllegalStateException("Error cancelling the unfinished registration ", e);
         }
     }
+
 
     /**
      * Private method used for checking that parameters are not null, so we can proceed with the desired operation.

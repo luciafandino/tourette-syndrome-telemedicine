@@ -1,4 +1,4 @@
-package server.network;
+package server.infrastructure.logging;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;

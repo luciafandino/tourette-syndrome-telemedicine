@@ -6,11 +6,12 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import server.protocol.ServerProtocol;
-import server.serverJDBC.ConnectionManagerJDBC;
+import server.controller.ServerController;
+import server.infrastructure.network.HospitalServer;
+import server.infrastructure.protocol.ServerProtocol;
+import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
 import server.service.AuthenticationService;
-import server.service.ClinicalService;
-import server.service.MonitoringStorageService;
+import server.service.MonitoringService;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -55,7 +56,7 @@ class DoctorActionsTest {
         AuthenticationService authenticationService = new AuthenticationService(database.getUserManager(),
                 database.getDoctorManager(), database.getPatientManager());
         ClinicalService clinicalService = new ClinicalService(database.getSignManager(), database.getSessionManager());
-        MonitoringStorageService storageService = new MonitoringStorageService(workFolder.resolve("recordings"),
+        MonitoringService storageService = new MonitoringService(workFolder.resolve("recordings"),
                 database.getSessionManager(), database.getPatientManager());
         ServerProtocol serverProtocol = new ServerProtocol();
 

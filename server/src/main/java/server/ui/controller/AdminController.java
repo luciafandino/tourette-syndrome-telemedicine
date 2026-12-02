@@ -8,13 +8,13 @@ import server.model.enums.AccountStatus;
 import server.model.enums.DoctorSpecialty;
 import server.model.enums.Gender;
 import server.model.enums.Role;
-import server.network.ClientHandler;
-import server.network.HospitalServer;
-import server.network.ServerLog;
-import server.serverJDBC.ConnectionManagerJDBC;
+import server.infrastructure.network.ClientHandler;
+import server.infrastructure.network.HospitalServer;
+import server.infrastructure.logging.ServerLog;
+import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
 import server.service.AuthenticationService;
-import server.service.security.InputValidator;
-import server.service.security.PasswordHasher;
+import server.InputValidator;
+import server.infrastructure.security.PasswordHasher;
 import server.ui.view.AdminLoginPanel;
 import server.ui.view.AdminMainPanel;
 import server.ui.view.AppFrame;
@@ -117,7 +117,7 @@ public class AdminController {
     }
 
     /**
-     * First start: creates the "admin" account. The password is hashed by AuthenticationService.RegisterUser.
+     * First start: creates the "admin" account. The password is hashed by AuthenticationService.registerUser.
      * @throws InvalidInputException if the two passwords are different or the password is too short
      */
     public void createAdminAccount(char[] password, char[] repeatedPassword) throws InvalidInputException {
@@ -129,7 +129,7 @@ public class AdminController {
         if (adminAccountExists()) {
             throw new IllegalStateException("The administrator account already exists");
         }
-        authenticationService.RegisterUser(new User(ADMIN_USERNAME, first, Role.ADMIN));
+        authenticationService.registerUser(new User(ADMIN_USERNAME, first, Role.ADMIN));
         ServerLog.info("Administrator account created");
     }
 
@@ -344,7 +344,7 @@ public class AdminController {
             if (database.getUserManager().getUserByUsername(username) != null) {
                 return username + " already exists";
             }
-            int userID = authenticationService.RegisterUser(new User(username, TEST_DOCTOR_PASSWORD, Role.DOCTOR));
+            int userID = authenticationService.registerUser(new User(username, TEST_DOCTOR_PASSWORD, Role.DOCTOR));
             database.getDoctorManager().insertDoctor(new Doctor(userID, name, surname, email, specialty, gender,
                     AccountStatus.APPROVED));
             ServerLog.info("Test doctor " + userID + " created (" + username + ")");

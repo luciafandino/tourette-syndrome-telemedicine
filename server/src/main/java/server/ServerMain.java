@@ -8,16 +8,14 @@ import server.model.enums.AccountStatus;
 import server.model.enums.DoctorSpecialty;
 import server.model.enums.Gender;
 import server.model.enums.Role;
-import server.network.ClientHandler;
-import server.network.HospitalServer;
-import server.network.ServerController;
-import server.network.ServerLog;
-import server.protocol.ServerProtocol;
-import server.serverJDBC.ConnectionManagerJDBC;
+import server.infrastructure.network.ClientHandler;
+import server.infrastructure.network.HospitalServer;
+import server.controller.ServerController;
+import server.infrastructure.logging.ServerLog;
+import server.infrastructure.protocol.ServerProtocol;
+import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
 import server.service.AuthenticationService;
-import server.service.ClinicalService;
-import server.service.MonitoringStorageService;
-import server.service.security.InputValidator;
+import server.service.MonitoringService;
 
 import java.io.BufferedReader;
 import java.io.Console;
@@ -74,14 +72,14 @@ public class ServerMain {
         System.out.println("=== TicTrack hospital server ===");
 
         // 1. Database and services (shared by all the clients)
-        MonitoringStorageService storageService;
+        MonitoringService storageService;
         ClinicalService clinicalService;
         try {
             database = new ConnectionManagerJDBC();
             authenticationService = new AuthenticationService(database.getUserManager(), database.getDoctorManager(),
                     database.getPatientManager());
             clinicalService = new ClinicalService(database.getSignManager(), database.getSessionManager());
-            storageService = new MonitoringStorageService(RECORDINGS_FOLDER, database.getSessionManager(),
+            storageService = new MonitoringService(RECORDINGS_FOLDER, database.getSessionManager(),
                     database.getPatientManager());
         } catch (StorageException e) {
             System.err.println("The server cannot start: " + e.getMessage());
@@ -211,7 +209,7 @@ public class ServerMain {
                 System.out.println("  " + username + " already exists.");
                 return;
             }
-            int userID = authenticationService.RegisterUser(new User(username, DEMO_DOCTOR_PASSWORD, Role.DOCTOR));
+            int userID = authenticationService.registerUser(new User(username, DEMO_DOCTOR_PASSWORD, Role.DOCTOR));
             database.getDoctorManager().insertDoctor(new Doctor(userID, name, surname, email, specialty, gender,
                     AccountStatus.APPROVED));
             System.out.println("  Doctor " + userID + " created: " + name + " " + surname + " (username " + username + ")");
@@ -292,7 +290,7 @@ public class ServerMain {
             }
             try {
                 InputValidator.checkPassword("password", password);
-                authenticationService.RegisterUser(new User(ADMIN_USERNAME, password, Role.ADMIN));
+                authenticationService.registerUser(new User(ADMIN_USERNAME, password, Role.ADMIN));
                 System.out.println("Administrator account created (username: " + ADMIN_USERNAME + ").");
                 return true;
             } catch (InvalidInputException e) {

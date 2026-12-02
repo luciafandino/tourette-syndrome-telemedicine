@@ -1,9 +1,9 @@
-package server.serverJDBC;
+package server.infrastructure.serverJDBC;
 
 import server.exceptions.StorageException;
 import server.model.User;
 import server.model.enums.Role;
-import server.service.security.PasswordHasher;
+import server.infrastructure.security.PasswordHasher;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;

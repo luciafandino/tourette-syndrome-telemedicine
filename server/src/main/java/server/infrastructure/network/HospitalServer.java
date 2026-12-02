@@ -1,4 +1,4 @@
-package server.network;
+package server.infrastructure.network;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -7,7 +7,10 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.Objects;
 import java.util.function.Supplier;
-import server.service.security.TlsServerSocketFactory;
+
+import server.controller.ServerController;
+import server.infrastructure.security.TlsServerSocketFactory;
+import server.infrastructure.logging.ServerLog;
 
 /**
  * This class is responsible for starting/stopping the ServerSocket, accepting concurrent client connections,

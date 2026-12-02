@@ -1,4 +1,4 @@
-package server.service.security;
+package server.infrastructure.security;
 
 import java.io.IOException;
 

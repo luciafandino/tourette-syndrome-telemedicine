@@ -1,13 +1,15 @@
-package server.network;
+package server.infrastructure.network;
+
+import server.controller.ServerController;
+import server.infrastructure.logging.ServerLog;
 
 import java.io.*;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
 /**
- * This class is responsible for one connected client socket over the lifetime of that connection. This class mirrors the text framing established
- * in PatientServerConnection within the "patient-client" project.
- * Each ClientHandler runs in its own thread (HospitalServer starts it), so several patients are served at the same time.
+ * This class is responsible for managing communication with one connected client, receiving JSON newline delimited messages according to
+ * the established in our protocol, forwarding them to the controller and closing the connection.
  */
 public class ClientHandler implements Runnable{
 

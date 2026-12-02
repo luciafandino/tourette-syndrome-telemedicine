@@ -5,9 +5,9 @@ import server.model.MonitoringSession;
 import server.model.Patient;
 import server.model.enums.MonitoringState;
 import server.model.enums.SignalMeasured;
-import server.protocol.MonitoringBlock;
-import server.serverJDBC.MonitoringSessionManagerJDBC;
-import server.serverJDBC.PatientManagerJDBC;
+import server.model.MonitoringBlock;
+import server.infrastructure.serverJDBC.MonitoringSessionManagerJDBC;
+import server.infrastructure.serverJDBC.PatientManagerJDBC;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -25,41 +25,32 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static server.protocol.ServerProtocol.ECG_CHANNEL;
-import static server.protocol.ServerProtocol.EMG_CHANNEL;
-import static server.protocol.ServerProtocol.FRAMES_PER_BLOCK;
-import static server.protocol.ServerProtocol.SAMPLING_FREQUENCY;
-import static server.protocol.ServerProtocol.TOTAL_BLOCKS;
-import static server.protocol.ServerProtocol.TOTAL_FRAMES;
+import static server.infrastructure.protocol.ServerProtocol.ECG_CHANNEL;
+import static server.infrastructure.protocol.ServerProtocol.EMG_CHANNEL;
+import static server.infrastructure.protocol.ServerProtocol.FRAMES_PER_BLOCK;
+import static server.infrastructure.protocol.ServerProtocol.SAMPLING_FREQUENCY;
+import static server.infrastructure.protocol.ServerProtocol.TOTAL_BLOCKS;
+import static server.infrastructure.protocol.ServerProtocol.TOTAL_FRAMES;
 
 /**
- * This class is responsible for storing the received physiological parameter blocks in files named with the patient's
- * name and date and time of monitoring, while tracking block progress safely across threads.
- * <p>
- * How a recording is stored:
- * <ol>
- *     <li>Block 0 arrives: we check the monitoring session (it exists, it belongs to the logged-in patient, it is
- *     waiting for its signal and the channels match the signal measured) and we create a temporary file ending in
- *     ".part" with a short description (lines starting with "#") and the CSV header.</li>
- *     <li>Blocks 1 to 59: each block must be the next one; its 1000 frames are added to the file at once.</li>
- *     <li>Block 59: the ".part" file is renamed to ".csv" (so a ".csv" file is always complete), the file name is
- *     saved in the monitoring session (column ecg_file or emg_file) and, when all the signals of the session are
- *     stored, the session becomes COMPLETED_MONITORING.</li>
- * </ol>
- * File name: {@code Name_Surname_yyyy-MM-dd_HH-mm-ss_session<ID>_<SIGNAL>.csv}, where the date and time are the
- * start of the monitoring and SIGNAL is EMG, ECG or EMG-ECG. The file also says inside whose signal it is.
- * The samples are stored in files  and the database only keeps the file name, so one
- * recording of 60,000 samples never becomes 60,000 rows of the database.
- * <p>
- * Thread safety: one MonitoringStorageService object is shared by all the client threads.
- * <ul>
- *     <li>The recordings in progress are kept in a ConcurrentHashMap, which many threads can use at the same time.</li>
- *     <li>startRecording() is synchronized, so two threads can never create the same recording at the same time.</li>
- *     <li>Each recording is locked (synchronized block) while one block is written, so its blocks never mix.
- *     Different patients use different recordings, so they can be stored in parallel.</li>
- * </ul>
- */
-public class MonitoringStorageService {
+ * This class is responsible for handling questionnaires, monitoring sessions, physiological signal submissions, recording
+ * lifecycle and clinical data retrieval.
+ **/
+public class MonitoringService {
+
+    /*
+    TODO
+
+    submitSignsAndSymptoms()
+    submitMonitoringSession()
+    submitMonitoring()
+    completeMonitoringSession()
+    cancelIncompleteMonitoringSessionSubmission()
+     getPatientsMonitoringSessions()
+     getPatientsSignsAndSymptomsQuestionnaires()
+     getMonitoringSignal()
+     saveDoctorFeedback()
+     */
 
     private static final DateTimeFormatter FILE_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
     private static final DateTimeFormatter HEADER_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -78,8 +69,8 @@ public class MonitoringStorageService {
      * @param patientManager           to read the name and surname of the patient for the file name
      * @throws StorageException if the folder cannot be created
      */
-    public MonitoringStorageService(Path recordingsFolder, MonitoringSessionManagerJDBC monitoringSessionManager,
-                                    PatientManagerJDBC patientManager) throws StorageException {
+    public MonitoringService(Path recordingsFolder, MonitoringSessionManagerJDBC monitoringSessionManager,
+                             PatientManagerJDBC patientManager) throws StorageException {
         this.recordingsFolder = Objects.requireNonNull(recordingsFolder, "The recordings folder cannot be null").toAbsolutePath();
         this.monitoringSessionManager = Objects.requireNonNull(monitoringSessionManager);
         this.patientManager = Objects.requireNonNull(patientManager);

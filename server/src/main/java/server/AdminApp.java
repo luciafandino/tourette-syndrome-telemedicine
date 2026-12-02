@@ -1,13 +1,12 @@
 package server;
 
 import server.exceptions.StorageException;
-import server.network.HospitalServer;
-import server.network.ServerController;
-import server.protocol.ServerProtocol;
-import server.serverJDBC.ConnectionManagerJDBC;
+import server.infrastructure.network.HospitalServer;
+import server.controller.ServerController;
+import server.infrastructure.protocol.ServerProtocol;
+import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
 import server.service.AuthenticationService;
-import server.service.ClinicalService;
-import server.service.MonitoringStorageService;
+import server.service.MonitoringService;
 import server.ui.controller.AdminController;
 import server.ui.view.AppFrame;
 
@@ -47,7 +46,7 @@ public class AdminApp {
                 AuthenticationService authenticationService = new AuthenticationService(database.getUserManager(),
                         database.getDoctorManager(), database.getPatientManager());
                 ClinicalService clinicalService = new ClinicalService(database.getSignManager(), database.getSessionManager());
-                MonitoringStorageService storageService = new MonitoringStorageService(RECORDINGS_FOLDER,
+                MonitoringService storageService = new MonitoringService(RECORDINGS_FOLDER,
                         database.getSessionManager(), database.getPatientManager());
 
                 // 2. The server: one ServerProtocol for everybody, one new ServerController for each patient

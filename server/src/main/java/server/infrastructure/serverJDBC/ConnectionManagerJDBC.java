@@ -1,4 +1,4 @@
-package server.serverJDBC;
+package server.infrastructure.serverJDBC;
 
 import server.exceptions.StorageException;
 

@@ -1,4 +1,6 @@
-package server.exceptions;
+package server.infrastructure.protocol;
+
+import server.exceptions.TelemedicineException;
 
 /**
  * Thrown by ServerProtocol when a message received from a client does not follow the TicTrack protocol:
