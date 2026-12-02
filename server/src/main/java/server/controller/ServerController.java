@@ -207,7 +207,7 @@ public class ServerController {
         SignsAndSymptoms questionnaire = serverProtocol.parseSignsAndSymptoms(data);
         requireOwnData(questionnaire.getPatientID());
         requireChosenDoctor(questionnaire.getPatientID());
-        int signsAndSymptomsID = patientService.submitSignsAndSymptoms(questionnaire);
+        int signsAndSymptomsID = monitoringService.submitSignsAndSymptoms(questionnaire);
         ServerLog.info(clientName + ": SUBMIT_SIGNS_AND_SYMPTOMS OK (questionnaire " + signsAndSymptomsID + ")");
         return serverProtocol.okResponseWithID(ServerProtocol.SUBMIT_SIGNS_AND_SYMPTOMS, "signsAndSymptomsID", signsAndSymptomsID);
     }
@@ -231,7 +231,7 @@ public class ServerController {
             throw new IllegalArgumentException("This questionnaire already has a monitoring session. Please fill in a new questionnaire");
         }
 
-        int monitoringSessionID = patientService.submitMonitoringSession(monitoringSession);
+        int monitoringSessionID = monitoringService.submitMonitoringSession(monitoringSession);
         ServerLog.info(clientName + ": SUBMIT_MONITORING_SESSION OK (session " + monitoringSessionID + ", "
                 + monitoringSession.getSignalMeasured() + ")");
         return serverProtocol.okResponseWithID(ServerProtocol.SUBMIT_MONITORING_SESSION, "monitoringSessionID", monitoringSessionID);

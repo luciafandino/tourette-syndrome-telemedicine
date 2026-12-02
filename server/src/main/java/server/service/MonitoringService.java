@@ -3,6 +3,7 @@ package server.service;
 import server.exceptions.StorageException;
 import server.model.MonitoringSession;
 import server.model.Patient;
+import server.model.SignsAndSymptoms;
 import server.model.enums.MonitoringState;
 import server.model.enums.SignalMeasured;
 import server.model.MonitoringBlock;
@@ -43,6 +44,7 @@ public class MonitoringService {
 
     submitSignsAndSymptoms()
     submitMonitoringSession()
+
     submitMonitoring()
     completeMonitoringSession()
     cancelIncompleteMonitoringSessionSubmission()
@@ -80,6 +82,69 @@ public class MonitoringService {
             throw new StorageException("Cannot create the recordings folder: " + this.recordingsFolder, e);
         }
     }
+
+    /**
+     * Method that receives a signs and symptoms questionnaire by parameter and calls the appropriate method of
+     * SignsAndSymptomsManagerJDBC in order to insert the questionnaire in the database.
+     * @param questionnaire SignsAndSymptoms instance.
+     * @return the generated ID for the questionnaire once it is inserted in the database.
+     */
+    public int submitSignsAndSymptoms(SignsAndSymptoms questionnaire){
+        // First, we check that all the fields are initialized using the validateNotBlank private method
+        // TODO CHECK IF THE QUESTIONNAIRE FIELDS ARE NULL OR NOT??
+//        validateNotBlank(questionnaire.getDailyLifeInterferenceLevel(), "Daily life interference level is required");
+//        validateNotBlank(questionnaire.getFatigueLevel(), "Fatigue level is required");
+//        validateNotBlank(questionnaire.getHasMotorTics().toString(), "Email is required");
+//        validateNotBlank(patient.getPhoneNumber(), "Phone number is requires");
+//        validateNotBlank(patient.getDateOfBirth().toString(), "Date of birth is required");
+//        validateNotBlank(patient.getGender().toString(), "Gender is required");
+
+        try {
+            boolean successfulInsertion = signsAndSymptomsManager.insertSignsAndSymptoms(questionnaire);
+
+            if(successfulInsertion){
+                return questionnaire.getSignsAndSymptomsID();
+            }
+            throw new IllegalArgumentException("Error inserting the signs and symptoms questionnaire in the database");
+
+        } catch(StorageException e){
+            throw new IllegalStateException("Error inserting the signs and symptoms questionnaire ", e);
+        }
+    }
+
+    /**
+     * Method that receives a monitoring session object by parameter and calls the appropriate method of
+     * MonitoringSessionManagerJDBC in order to insert the session in the database.
+     * @param monitoringSession MonitoringSession instance.
+     * @return the generated ID for the session once it is inserted in the database.
+     */
+    public int submitMonitoringSession(MonitoringSession monitoringSession){
+        // First, we check that all the fields are initialized using the validateNotBlank private method
+        // TODO CHECK IF THE MONITORING SESSION FIELDS ARE NULL OR NOT??
+//        validateNotBlank(questionnaire.getDailyLifeInterferenceLevel(), "Daily life interference level is required");
+//        validateNotBlank(questionnaire.getFatigueLevel(), "Fatigue level is required");
+//        validateNotBlank(questionnaire.getHasMotorTics().toString(), "Email is required");
+//        validateNotBlank(patient.getPhoneNumber(), "Phone number is requires");
+//        validateNotBlank(patient.getDateOfBirth().toString(), "Date of birth is required");
+//        validateNotBlank(patient.getGender().toString(), "Gender is required");
+
+        try {
+            boolean successfulInsertion = monitoringSessionManager.insertMonitoringSession(monitoringSession);
+
+            if(successfulInsertion){
+                return monitoringSession.getMonitoringSessionID();
+            }
+            throw new IllegalArgumentException("Error inserting the monitoring session in the database");
+
+        } catch(StorageException e){
+            throw new IllegalStateException("Error inserting the monitoring session ", e);
+        }
+    }
+
+
+
+
+
 
     /**
      * Stores one block of a recording.
@@ -231,9 +296,9 @@ public class MonitoringService {
     /** Checks the session and creates the ".part" file with its description and the CSV header (only for block 0) */
     private synchronized RecordingInProgress startRecording(int patientID, MonitoringBlock block, String key)
             throws StorageException {
-        MonitoringSession session = monitoringSessionManager.getMonitoringSessionById(block.monitoringSessionID());
+        MonitoringSession session = monitoringSessionManager.getMonitoringSessionById(block.getMonitoringSessionID());
         if (session == null) {
-            throw new IllegalArgumentException("The monitoring session " + block.monitoringSessionID() + " does not exist");
+            throw new IllegalArgumentException("The monitoring session " + block.getMonitoringSessionID() + " does not exist");
         }
         if (session.getPatientID() != patientID) {
             throw new IllegalArgumentException("This monitoring session belongs to another patient");
@@ -242,7 +307,7 @@ public class MonitoringService {
         if (state != MonitoringState.PENDING_SUBMISSION && state != MonitoringState.FAILED_MONITORING) {
             throw new IllegalStateException("This monitoring session is " + state + " and does not accept signal blocks");
         }
-        checkChannelsMatchSignal(block.channels(), session.getSignalMeasured());
+        checkChannelsMatchSignal(block.getChannels(), session.getSignalMeasured());
 
         Patient patient = patientManager.getPatientByUserId(patientID);
         if (patient == null) {
@@ -438,9 +503,9 @@ public class MonitoringService {
 
         /** Writes the 1000 frames of the block: sample number, time in seconds and one value per channel */
         private void append(MonitoringBlock block) throws IOException {
-            int[][] frames = block.frames();
+            int[][] frames = block.getFrames();
             for (int frameIndex = 0; frameIndex < frames.length; frameIndex++) {
-                int sampleNumber = block.blockIndex() * FRAMES_PER_BLOCK + frameIndex;
+                int sampleNumber = block.getBlockIndex() * FRAMES_PER_BLOCK + frameIndex;
                 // At 100 Hz, sample 250 is at 2.50 s. Integer maths avoids decimal-comma problems on Spanish computers
                 writer.write(sampleNumber + "," + (sampleNumber / SAMPLING_FREQUENCY) + "."
                         + String.format("%02d", sampleNumber % SAMPLING_FREQUENCY));
