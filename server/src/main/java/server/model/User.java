@@ -5,8 +5,7 @@ import server.model.enums.Role;
 public class User {
     Integer userID;
     final String username; // final because we do not allow users to change their username
-    String password; // TODO check this because User should not have a password field!!!!!!
-    // TODO SHOULD I ADD PASSWORD-HASH AND SALT TO THE USER CLASS?
+    String password;
     final Role role; // we do not allow our users to change roles
 
     /**

@@ -1,6 +1,7 @@
 package server.ui.view;
 
 import server.exceptions.InvalidInputException;
+import server.service.AdminService;
 import server.ui.controller.AdminController;
 
 import javax.swing.*;
@@ -9,10 +10,8 @@ import java.util.Arrays;
 
 /**
  * Login screen of the server administrator. It has two modes:
- * <ul>
- *     <li>First start (there is no administrator account yet): the administrator chooses the password twice.</li>
- *     <li>Normal start: the administrator writes the password to open the dashboard.</li>
- * </ul>
+ * - First start (there is no administrator account yet): the administrator chooses the password twice.
+ * - Normal start: the administrator writes the password to open the dashboard.
  * After a correct login the dashboard opens and the server starts accepting patients.
  */
 public class AdminLoginPanel extends JPanel {
@@ -83,7 +82,7 @@ public class AdminLoginPanel extends JPanel {
         }
 
         addFieldLabel(card, "Username");
-        JTextField usernameField = new JTextField(AdminController.ADMIN_USERNAME);
+        JTextField usernameField = new JTextField(AdminService.ADMIN_USERNAME);
         usernameField.setEditable(false); // there is only one administrator account
         styleField(usernameField);
         card.add(usernameField);
@@ -136,12 +135,13 @@ public class AdminLoginPanel extends JPanel {
             if (firstStart) {
                 char[] repeated = repeatPasswordField.getPassword();
                 try {
-                    adminController.createAdminAccount(password, repeated);
+                    adminController.getAdminService().createAdminAccount(password, repeated);
                 } finally {
                     Arrays.fill(repeated, '\0');
                 }
             }
-            if (!adminController.login(password)) {
+            // If the returned user by the login method of AdminService is null, we inform the user that the password is incorrect
+            if (adminController.getAdminService().login(password).equals(null)) {
                 showError("Wrong password");
                 passwordField.setText("");
                 passwordField.requestFocusInWindow();

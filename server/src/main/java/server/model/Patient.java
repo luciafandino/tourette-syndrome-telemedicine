@@ -11,7 +11,7 @@ import java.util.List;
  * This class stores the personal information of a patient and its monitoring sessions.
  */
 public class Patient {
-    // TODO SEE WHAT DO WE DO WITH DOCTOR ID
+
     private final int patientID;
     // Final because a patient is assigned a userID instantly when created (the user ID comes within the server's response after RegistrationStep1)
     private int assignedDoctorID; // Not final to enable a patient to change its doctor
@@ -44,8 +44,6 @@ public class Patient {
         }
         if(!isPhoneNumberValid(phoneNumber)){
             throw new InvalidInputException("Invalid phone number", "must be 15 digits or less");
-            // TODO ADD JOptionPanel messages in the RegisterPanel so that if the user introduces an invalid dob, it is asked to re-introduce it !!!
-            // TODO DO THE SAME FOR EACH POLEMIC ATTRIBUTE BOTH IN PATIENT AND DOCTOR
         }
 
         this.patientID = patientID;

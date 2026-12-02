@@ -1,21 +1,10 @@
 package server.ui.controller;
 
-import server.exceptions.InvalidInputException;
-import server.exceptions.StorageException;
-import server.model.Doctor;
 import server.model.User;
-import server.model.enums.AccountStatus;
-import server.model.enums.DoctorSpecialty;
-import server.model.enums.Gender;
-import server.model.enums.Role;
 import server.infrastructure.network.ClientHandler;
 import server.infrastructure.network.HospitalServer;
 import server.infrastructure.logging.ServerLog;
-import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
 import server.service.AdminService;
-import server.service.AuthenticationService;
-import server.InputValidator;
-import server.infrastructure.security.PasswordHasher;
 import server.ui.view.AdminLoginPanel;
 import server.ui.view.AdminMainPanel;
 import server.ui.view.AppFrame;
@@ -36,28 +25,14 @@ import java.util.Objects;
 
 /**
  * Controller of the administrator window of the server. The views (AdminLoginPanel, AdminMainPanel, AppFrame) only
- * show things and call this class; this class talks to the database, the services and the HospitalServer.
- * <p>
- * Rules that are applied here:
- * <ul>
- *     <li>To stop the server, the administrator password must be given.</li>
- *     <li>Before stopping, we check whether there are clients connected and ask for a confirmation.</li>
- * </ul>
- * The administrator account is the user "admin" (role ADMIN) of the users table. Its password is stored like
- * every other password: PBKDF2 hash + salt. The first time the server starts there is no admin, so the login
- * screen asks the administrator to create the password.
+ * show things and call this class.
  */
 public class AdminController {
-
-    public static final String ADMIN_USERNAME = AdminService.ADMIN_USERNAME;
-    private static final String TEST_DOCTOR_PASSWORD = "Doctor2026!";
 
     private static final String LOGIN_CARD = "LOGIN";
     private static final String MAIN_CARD = "ADMIN_MAIN_DASHBOARD";
 
     private final AdminService adminService;
-    private final ConnectionManagerJDBC database;
-    private final AuthenticationService authenticationService;
     private final HospitalServer server;
 
     private AppFrame appFrame;
@@ -66,14 +41,12 @@ public class AdminController {
     private User loggedInAdmin;
 
     /**
-     * @param database the SQLite database (users and doctors are read from it)
-     * @param authenticationService creates accounts with hashed passwords
      * @param server the hospital server that this window starts and stops
+     * @param adminService AdminService object that implements the calls to the database.
      */
-    public AdminController(ConnectionManagerJDBC database, AuthenticationService authenticationService, HospitalServer server) {
-        this.database = Objects.requireNonNull(database, "The database cannot be null");
-        this.authenticationService = Objects.requireNonNull(authenticationService, "The authentication service cannot be null");
+    public AdminController(HospitalServer server, AdminService adminService) {
         this.server = Objects.requireNonNull(server, "The server cannot be null");
+        this.adminService = Objects.requireNonNull(adminService, "The adminService cannot be null");
     }
 
     public void setAppFrame(AppFrame appFrame) {
@@ -83,32 +56,40 @@ public class AdminController {
     // Navigation between the screens (cards of the AppFrame)
 
     /** Shows the login screen. The first time (no admin account yet) it asks to create the password */
-    public void showLoginScreen() {
+    public void showLoginPanel() {
         if (appFrame == null) {
             return;
         }
         if (loginPanel != null) {
             appFrame.removeCard(loginPanel); // a new panel, so the password fields are always empty
         }
-        loginPanel = new AdminLoginPanel(this, !adminAccountExists());
+        loginPanel = new AdminLoginPanel(this, !adminService.adminAccountExists());
         appFrame.addCard(loginPanel, LOGIN_CARD);
         appFrame.showScreen(LOGIN_CARD);
     }
 
     /** Shows the dashboard (it is created the first time and reused after a logout) */
-    public void showMainPanelAdmin() {
+    public void showAdminMainPanel() {
         if (appFrame == null) {
             return;
         }
         if (mainPanelAdmin == null) {
-            mainPanelAdmin = new AdminMainPanel(this, loggedInAdmin);
+            mainPanelAdmin = new AdminMainPanel(this, adminService, loggedInAdmin);
             appFrame.addCard(mainPanelAdmin, MAIN_CARD);
         }
         mainPanelAdmin.startRefreshing();
         appFrame.showScreen(MAIN_CARD);
     }
 
-// Administrator account
+    /**
+     * Getter for the AdminService object.
+     * @return an object of type AdminService.
+     */
+    public AdminService getAdminService() {
+        return adminService;
+    }
+
+    // Administrator account
 
     /** Closes the dashboard and goes back to the login screen. The server keeps running for the patients */
     public void logout() {
@@ -117,14 +98,9 @@ public class AdminController {
             mainPanelAdmin.stopRefreshing();
         }
         ServerLog.info("Administrator logged out (the server keeps running)");
-        showLoginScreen();
+        showLoginPanel();
     }
 
-
-
-    public User getLoggedInAdmin() {
-        return loggedInAdmin;
-    }
 
     // Server: start and stop
 
@@ -245,7 +221,7 @@ public class AdminController {
             return false;
         }
         char[] password = passwordField.getPassword();
-        boolean correct = checkAdminPassword(password);
+        boolean correct = adminService.checkAdminPassword(password);
         Arrays.fill(password, '\0'); // we do not keep the password in memory longer than needed
         if (!correct) {
             ServerLog.error("Wrong administrator password: the server was not stopped");

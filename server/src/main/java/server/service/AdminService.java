@@ -1,6 +1,5 @@
 package server.service;
 
-import server.InputValidator;
 import server.exceptions.InvalidInputException;
 import server.exceptions.StorageException;
 import server.infrastructure.logging.ServerLog;
@@ -56,7 +55,6 @@ public class AdminService {
         if (!first.equals(new String(repeatedPassword))) {
             throw new InvalidInputException("password", "the two passwords are different");
         }
-        InputValidator.checkPassword("password", first); // at least 8 characters
         if (adminAccountExists()) {
             throw new IllegalStateException("The administrator account already exists");
         }
@@ -106,7 +104,6 @@ public class AdminService {
         if (!first.equals(new String(repeatedPassword))) {
             throw new InvalidInputException("new password", "the two passwords are different");
         }
-        InputValidator.checkPassword("new password", first);
         try {
             User admin = userManager.getUserByUsername(ADMIN_USERNAME);
             String salt = PasswordHasher.newSalt(); // a new salt every time the password changes

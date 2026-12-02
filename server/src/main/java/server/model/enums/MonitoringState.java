@@ -18,6 +18,4 @@ public enum MonitoringState {
     * PENDING_SUBMISSION: the recording is finished and the session is saved, but the server has not received all
     *the signal blocks yet (same value as in the patient application, so that Gson can read it)
     */
-
-    // TODO REMOVE THE CANCELLED MONITORING ????
 }

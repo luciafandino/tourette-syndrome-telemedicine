@@ -58,7 +58,7 @@ public class AdminApp {
                 AdminController adminController = new AdminController(database, authenticationService, server);
                 AppFrame appFrame = new AppFrame(adminController);
                 adminController.setAppFrame(appFrame);
-                adminController.showLoginScreen();
+                adminController.showLoginPanel();
                 appFrame.setVisible(true);
 
             } catch (StorageException e) {

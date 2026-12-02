@@ -6,6 +6,7 @@ import server.model.User;
 import server.model.enums.AccountStatus;
 import server.infrastructure.network.ClientHandler;
 import server.infrastructure.logging.ServerLog;
+import server.service.AdminService;
 import server.ui.controller.AdminController;
 
 import javax.swing.*;
@@ -18,12 +19,10 @@ import java.util.List;
 
 /**
  * Dashboard of the server administrator. It shows:
- * <ul>
- *     <li>the state of the server (running or stopped), its port and the addresses the clients must use;</li>
- *     <li>the connected clients, refreshed every second;</li>
- *     <li>the doctors, with a button to approve the ones waiting for approval;</li>
- *     <li>the activity log of the server (the same lines as the console).</li>
- * </ul>
+ * - the state of the server (running or stopped), its port and the addresses the clients must use;
+ * - the connected clients, refreshed every second;
+ * - the doctors, with a button to approve the ones waiting for approval;
+ * - the activity log of the server (the same lines as the console).
  */
 public class AdminMainPanel extends JPanel {
 
@@ -48,18 +47,19 @@ public class AdminMainPanel extends JPanel {
     private JButton stopServer;
     private JButton approveDoctorButton;
     private JButton refreshDoctorsButton;
-    private JButton addTestDoctorsButton;
     private DefaultTableModel clientsTableModel;
     private DefaultTableModel doctorsTableModel;
     private JTable doctorsTable;
     private JTextArea logArea;
 
     private final AdminController adminController;
+    private final AdminService adminService;
     private final User admin;
     private final Timer refreshTimer; // javax.swing.Timer: it runs its action in the Swing thread every second
 
-    public AdminMainPanel(AdminController adminController, User admin) {
+    public AdminMainPanel(AdminController adminController, AdminService adminService, User admin) {
         this.adminController = adminController;
+        this.adminService = adminService;
         this.admin = admin;
 
         setLayout(new BorderLayout(0, 15));
@@ -157,7 +157,7 @@ public class AdminMainPanel extends JPanel {
                 BorderFactory.createEmptyBorder(15, 15, 15, 15)));
 
         addSectionTitle(accountSidebarPanel, "My account");
-        usernameValueLabel = addProfileField(accountSidebarPanel, "Username: ", admin != null ? admin.getUsername() : AdminController.ADMIN_USERNAME);
+        usernameValueLabel = addProfileField(accountSidebarPanel, "Username: ", admin != null ? admin.getUsername() : AdminService.ADMIN_USERNAME);
         accountSidebarPanel.add(Box.createVerticalStrut(10));
         settingsButton = new JButton("Change password");
         settingsButton.setFont(new Font("Arial", Font.BOLD, 13));
@@ -255,10 +255,8 @@ public class AdminMainPanel extends JPanel {
         buttons.setBackground(Color.WHITE);
         approveDoctorButton = createColoredButton("Approve selected doctor", ACCENT_BLUE, 13);
         refreshDoctorsButton = new JButton("Refresh");
-        addTestDoctorsButton = new JButton("Add 2 test doctors");
         buttons.add(approveDoctorButton);
         buttons.add(refreshDoctorsButton);
-        buttons.add(addTestDoctorsButton);
         panel.add(buttons, BorderLayout.SOUTH);
         return panel;
     }
@@ -289,10 +287,6 @@ public class AdminMainPanel extends JPanel {
                     approveSelectedDoctor();
                 } else if (source == refreshDoctorsButton) {
                     refreshDoctors();
-                } else if (source == addTestDoctorsButton) {
-                    JOptionPane.showMessageDialog(AdminMainPanel.this, adminController.addTestDoctors(),
-                            "Test doctors", JOptionPane.INFORMATION_MESSAGE);
-                    refreshDoctors();
                 }
             }
         };
@@ -302,7 +296,6 @@ public class AdminMainPanel extends JPanel {
         stopServer.addActionListener(listener);
         approveDoctorButton.addActionListener(listener);
         refreshDoctorsButton.addActionListener(listener);
-        addTestDoctorsButton.addActionListener(listener);
     }
 
     /** Called every second by the timer: state of the server and connected clients */
@@ -339,7 +332,7 @@ public class AdminMainPanel extends JPanel {
     private void refreshDoctors() {
         try {
             doctorsTableModel.setRowCount(0);
-            for (Doctor doctor : adminController.getDoctors()) {
+            for (Doctor doctor : adminService.getDoctors()) {
                 doctorsTableModel.addRow(new Object[]{doctor.getDoctorID(), doctor.getName() + " " + doctor.getSurname(),
                         doctor.getDoctorSpecialty(), doctor.getEmail(), doctor.getStatus()});
             }
@@ -359,7 +352,7 @@ public class AdminMainPanel extends JPanel {
             JOptionPane.showMessageDialog(this, "This doctor is not waiting for approval.", "Doctors", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        boolean approved = adminController.approveDoctor(doctorID);
+        boolean approved = adminService.approveDoctor(doctorID);
         JOptionPane.showMessageDialog(this, approved ? "Doctor " + doctorID + " approved." : "The doctor could not be approved.",
                 "Doctors", approved ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.ERROR_MESSAGE);
         refreshDoctors();
@@ -381,7 +374,7 @@ public class AdminMainPanel extends JPanel {
         char[] newPassword = newField.getPassword();
         char[] repeated = repeatField.getPassword();
         try {
-            adminController.changeAdminPassword(current, newPassword, repeated);
+            adminService.changeAdminPassword(current, newPassword, repeated);
             JOptionPane.showMessageDialog(this, "The password was changed.", "Change password", JOptionPane.INFORMATION_MESSAGE);
         } catch (InvalidInputException | RuntimeException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Change password", JOptionPane.ERROR_MESSAGE);
