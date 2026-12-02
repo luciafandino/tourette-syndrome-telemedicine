@@ -1,5 +1,6 @@
 package server.ui.controller;
 
+import server.exceptions.InvalidInputException;
 import server.model.User;
 import server.infrastructure.network.ClientHandler;
 import server.infrastructure.network.HospitalServer;
@@ -90,6 +91,36 @@ public class AdminController {
     }
 
     // Administrator account
+
+    /**
+     * First start: creates the administrator account (the service checks the passwords and saves the account).
+     * NOTE: right after this, AdminLoginPanel calls login() with the same password.
+     * @param password password typed by the administrator
+     * @param repeatedPassword the same password typed again
+     * @throws InvalidInputException if the two passwords are different
+     */
+    public void createAdminAccount(char[] password, char[] repeatedPassword) throws InvalidInputException {
+        adminService.createAdminAccount(password, repeatedPassword);
+    }
+
+    /**
+     * Logs the administrator in. If the password is correct, it shows the dashboard and starts the server, so that
+     * patients can connect right away.
+     * NOTE: AdminService.login() only checks the password against the database. Changing the screen and starting the
+     * server is the job of the controller.
+     * @param password password typed by the administrator
+     * @return true if the password is correct or false otherwise
+     */
+    public boolean login(char[] password) {
+        User admin = adminService.login(password); // returns null if the password is wrong
+        if (admin == null) {
+            return false; // the login panel shows "Wrong password"
+        }
+        loggedInAdmin = admin;
+        showAdminMainPanel(); // changes the screen to the dashboard
+        startServer(); // from now on, patients and doctors can connect
+        return true;
+    }
 
     /** Closes the dashboard and goes back to the login screen. The server keeps running for the patients */
     public void logout() {

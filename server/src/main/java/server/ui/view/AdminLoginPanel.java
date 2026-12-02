@@ -135,13 +135,13 @@ public class AdminLoginPanel extends JPanel {
             if (firstStart) {
                 char[] repeated = repeatPasswordField.getPassword();
                 try {
-                    adminController.getAdminService().createAdminAccount(password, repeated);
+                    adminController.createAdminAccount(password, repeated);
                 } finally {
                     Arrays.fill(repeated, '\0');
                 }
             }
-            // If the returned user by the login method of AdminService is null, we inform the user that the password is incorrect
-            if (adminController.getAdminService().login(password).equals(null)) {
+            // If the boolean returned of the login method is false, we inform the user that the password is incorrect
+            if (adminController.login(password)) {
                 showError("Wrong password");
                 passwordField.setText("");
                 passwordField.requestFocusInWindow();

@@ -55,6 +55,9 @@ public class AdminService {
         if (!first.equals(new String(repeatedPassword))) {
             throw new InvalidInputException("password", "the two passwords are different");
         }
+        if (first.length() < 8) {
+            throw new InvalidInputException("password", "it must have at least 8 characters");
+        }
         if (adminAccountExists()) {
             throw new IllegalStateException("The administrator account already exists");
         }
@@ -101,6 +104,9 @@ public class AdminService {
             throw new InvalidInputException("current password", "it is not correct");
         }
         String first = new String(newPassword);
+        if (first.length() < 8) {
+            throw new InvalidInputException("password", "it must have at least 8 characters");
+        }
         if (!first.equals(new String(repeatedPassword))) {
             throw new InvalidInputException("new password", "the two passwords are different");
         }
