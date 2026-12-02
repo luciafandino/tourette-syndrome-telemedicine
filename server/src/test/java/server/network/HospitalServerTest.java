@@ -6,10 +6,14 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import server.controller.ServerController;
+
+import server.service.DoctorService;
+import server.service.PatientService;
+import server.service.SignalFileGenerator;
 import server.infrastructure.network.HospitalServer;
 import server.infrastructure.protocol.ServerProtocol;
 import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
+import server.infrastructure.serverJDBC.SignsAndSymptomsManagerJDBC;
 import server.service.AuthenticationService;
 import server.service.MonitoringService;
 
@@ -50,6 +54,8 @@ class HospitalServerTest {
     private Path workFolder;
     private Path recordingsFolder;
     private ConnectionManagerJDBC database;
+    private MonitoringService monitoringService;
+    private SignsAndSymptomsManagerJDBC signsAndSymptomsManager;
     private HospitalServer server;
     private int testDoctorID; // approved doctor that the test patients choose before sending data
 
@@ -61,13 +67,18 @@ class HospitalServerTest {
         database = new ConnectionManagerJDBC(workFolder.resolve("test.db"));
         AuthenticationService authenticationService = new AuthenticationService(database.getUserManager(),
                 database.getDoctorManager(), database.getPatientManager());
-        ClinicalService clinicalService = new ClinicalService(database.getSignManager(), database.getSessionManager());
-        MonitoringService storageService = new MonitoringService(recordingsFolder,
-                database.getSessionManager(), database.getPatientManager());
+
+        PatientService patientService = new PatientService(database.getDoctorManager(), database.getPatientManager());
+        DoctorService doctorService = new DoctorService(database.getDoctorManager(), database.getPatientManager(),
+                database.getSignManager(), database.getSessionManager());
+        SignalFileGenerator signalFileGenerator = new SignalFileGenerator(recordingsFolder);
+        MonitoringService monitoringService = new MonitoringService(database.getSessionManager(), database.getSignManager(),
+                database.getPatientManager(), signalFileGenerator);
         ServerProtocol serverProtocol = new ServerProtocol();
 
-        server = new HospitalServer(0, () -> new ServerController(serverProtocol, authenticationService,
-                clinicalService, storageService));
+        server = new HospitalServer(0, serverProtocol, authenticationService, patientService, doctorService,
+                monitoringService);
+
         server.start();
 
         //a patient must choose a doctor before sending questionnaires and recordings
@@ -186,7 +197,7 @@ class HospitalServerTest {
     }
 
     @Test
-    void fullRecordingIsSavedInACsvFileNamedWithThePatientAndTheDate() throws Exception {
+    void fullRecordingIsSavedInOneCsvFileWithItsDescription() throws Exception {
         try (TestClient client = new TestClient()) {
             int patientID = registerAndLogin(client, "ana.garcia");
             int sessionID = createSession(client, patientID, "ECG");
@@ -196,50 +207,40 @@ class HospitalServerTest {
                 assertEquals("OK", response.get("status").getAsString(), "block " + blockIndex);
             }
 
-            Path csv = recordingsFolder.resolve("Ana_Garcia-Fandino_2026-11-29_10-15-30_session" + sessionID + "_ECG.csv");
-            assertTrue(Files.exists(csv), "The file name must contain the patient name and the date and time");
+            Path csv = recordingsFolder.resolve("session_" + sessionID + ".csv");
+            assertTrue(Files.exists(csv), "Each monitoring session has its own file: session_<ID>.csv");
             List<String> lines = Files.readAllLines(csv);
-            // 4 description lines: the file itself says whose signal it is and when it was recorded
+            // The description lines say whose signal it is and when it was recorded
             assertEquals("# TicTrack physiological signal recording", lines.get(0));
-            assertTrue(lines.get(1).contains("Ana García Fandiño"), "The file must contain the patient name");
-            assertTrue(lines.get(2).contains("2026-11-29 10:15:30"), "The file must contain the date and time");
+            assertTrue(lines.contains("# Patient ID: " + patientID), "The file must contain the patient ID");
+            assertTrue(lines.contains("# Monitoring session ID: " + sessionID), "The file must contain the session ID");
             int headerLine = lines.indexOf("sample,time_s,ECG");
-            assertEquals(4, headerLine, "4 description lines, then the CSV header");
+            assertTrue(headerLine > 0, "The description lines, then the CSV header");
             assertEquals(headerLine + 1 + ServerProtocol.TOTAL_FRAMES, lines.size(), "header + 60000 samples");
-            assertEquals("250,2.50,250", lines.get(headerLine + 1 + 250));
+            assertEquals("250,2.5,250", lines.get(headerLine + 1 + 250));
 
             assertEquals("COMPLETED_MONITORING", sessionState(sessionID));
-            assertEquals(csv.getFileName().toString(), sessionColumn(sessionID, "ecg_file"),
+            assertEquals(csv.getFileName().toString(), sessionColumn(sessionID, "recording_file"),
                     "The monitoring session must keep the name of its file");
-            assertNull(sessionColumn(sessionID, "emg_file"));
         }
     }
 
     @Test
-    void bothSignalsRecordedOneAfterTheOtherCompleteTheSession() throws Exception {
+    void bothSignalsAreSentInOneRecordingAndSavedInOneFile() throws Exception {
         try (TestClient client = new TestClient()) {
             int patientID = registerAndLogin(client, "ana.garcia");
             int sessionID = createSession(client, patientID, "BOTH");
 
-            // The patient app records the ECG first (channel 1)
+            // The patient app sends ONE recording with the two channels: [0, 1] = [EMG, ECG]
             for (int blockIndex = 0; blockIndex < ServerProtocol.TOTAL_BLOCKS; blockIndex++) {
-                assertEquals("OK", client.request(ServerProtocol.SUBMIT_MONITORING, block(sessionID, 1, blockIndex))
-                        .get("status").getAsString());
-            }
-            assertEquals("PENDING_SUBMISSION", sessionState(sessionID), "The EMG is still missing");
-            assertNotNull(sessionColumn(sessionID, "ecg_file"));
-            assertNull(sessionColumn(sessionID, "emg_file"));
-
-            // and then the EMG (channel 0)
-            for (int blockIndex = 0; blockIndex < ServerProtocol.TOTAL_BLOCKS; blockIndex++) {
-                assertEquals("OK", client.request(ServerProtocol.SUBMIT_MONITORING, block(sessionID, 0, blockIndex))
-                        .get("status").getAsString());
+                assertEquals("OK", client.request(ServerProtocol.SUBMIT_MONITORING, blockOfBothChannels(sessionID, blockIndex))
+                        .get("status").getAsString(), "block " + blockIndex);
             }
             assertEquals("COMPLETED_MONITORING", sessionState(sessionID));
-            String ecgFile = sessionColumn(sessionID, "ecg_file");
-            String emgFile = sessionColumn(sessionID, "emg_file");
-            assertTrue(ecgFile.endsWith("_ECG.csv") && emgFile.endsWith("_EMG.csv"));
-            assertTrue(Files.exists(recordingsFolder.resolve(ecgFile)) && Files.exists(recordingsFolder.resolve(emgFile)));
+            String recordingFile = sessionColumn(sessionID, "recording_file");
+            assertEquals("session_" + sessionID + ".csv", recordingFile);
+            List<String> lines = Files.readAllLines(recordingsFolder.resolve(recordingFile));
+            assertTrue(lines.contains("sample,time_s,EMG,ECG"), "One column for each signal");
         }
     }
 
@@ -293,8 +294,7 @@ class HospitalServerTest {
             assertEquals(ServerProtocol.UNKNOWN_ACTION, garbage.get("action").getAsString());
 
             JsonObject unknown = client.raw("{\"type\":\"REQUEST\",\"action\":\"DELETE_ALL\",\"data\":{}}");
-            assertEquals("DELETE_ALL", unknown.get("action").getAsString());
-            assertEquals("ERROR", unknown.get("status").getAsString());
+            assertEquals(ServerProtocol.UNKNOWN_ACTION, unknown.get("action").getAsString(), "Unknown actions are answered as UNKNOWN");            assertEquals("ERROR", unknown.get("status").getAsString());
 
             // The connection still works after the bad messages
             registerAndLogin(client, "ana.garcia");
@@ -451,6 +451,29 @@ class HospitalServerTest {
         for (int i = 0; i < ServerProtocol.FRAMES_PER_BLOCK; i++) {
             JsonArray frame = new JsonArray();
             frame.add((blockIndex * ServerProtocol.FRAMES_PER_BLOCK + i) % 1024);
+            frames.add(frame);
+        }
+        data.add("frames", frames);
+        return data;
+    }
+
+    /** One block of 1000 frames with the two channels [EMG, ECG]; the ECG value is 100 higher than the EMG value */
+    private static JsonObject blockOfBothChannels(int sessionID, int blockIndex) {
+        JsonObject data = new JsonObject();
+        data.addProperty("monitoringSessionID", sessionID);
+        data.addProperty("samplingFrequency", ServerProtocol.SAMPLING_FREQUENCY);
+        JsonArray channels = new JsonArray();
+        channels.add(ServerProtocol.EMG_CHANNEL);
+        channels.add(ServerProtocol.ECG_CHANNEL);
+        data.add("channelsToAcquire", channels);
+        data.addProperty("blockIndex", blockIndex);
+        data.addProperty("totalBlocks", ServerProtocol.TOTAL_BLOCKS);
+        JsonArray frames = new JsonArray();
+        for (int i = 0; i < ServerProtocol.FRAMES_PER_BLOCK; i++) {
+            int sample = blockIndex * ServerProtocol.FRAMES_PER_BLOCK + i;
+            JsonArray frame = new JsonArray();
+            frame.add(sample % 1024);
+            frame.add((sample + 100) % 1024);
             frames.add(frame);
         }
         data.add("frames", frames);

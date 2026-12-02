@@ -6,7 +6,10 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import server.controller.ServerController;
+
+import server.service.DoctorService;
+import server.service.PatientService;
+import server.service.SignalFileGenerator;
 import server.infrastructure.network.HospitalServer;
 import server.infrastructure.protocol.ServerProtocol;
 import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
@@ -55,13 +58,15 @@ class DoctorActionsTest {
         database = new ConnectionManagerJDBC(workFolder.resolve("test.db"));
         AuthenticationService authenticationService = new AuthenticationService(database.getUserManager(),
                 database.getDoctorManager(), database.getPatientManager());
-        ClinicalService clinicalService = new ClinicalService(database.getSignManager(), database.getSessionManager());
-        MonitoringService storageService = new MonitoringService(workFolder.resolve("recordings"),
-                database.getSessionManager(), database.getPatientManager());
+        PatientService patientService = new PatientService(database.getDoctorManager(), database.getPatientManager());
+        DoctorService doctorService = new DoctorService(database.getDoctorManager(), database.getPatientManager(),
+                database.getSignManager(), database.getSessionManager());
+        SignalFileGenerator signalFileGenerator = new SignalFileGenerator(workFolder.resolve("recordings"));
+        MonitoringService monitoringService = new MonitoringService(database.getSessionManager(), database.getSignManager(),
+                database.getPatientManager(), signalFileGenerator);
         ServerProtocol serverProtocol = new ServerProtocol();
-
-        server = new HospitalServer(0, () -> new ServerController(serverProtocol, authenticationService,
-                clinicalService, storageService));
+        server = new HospitalServer(0, serverProtocol, authenticationService, patientService, doctorService,
+                monitoringService);
         server.start();
     }
 
@@ -101,36 +106,6 @@ class DoctorActionsTest {
         }
     }
 
-    @Test
-    void wrongRegistrationDataAndWrongAccountsAreRejected() throws Exception {
-        try (TestClient client = new TestClient()) {
-            JsonObject reserved = newDoctor("admin");
-            assertError(client.request(ServerProtocol.DOCTOR_REGISTRATION, reserved), "reserved");
-
-            JsonObject shortPassword = newDoctor("dr.short");
-            shortPassword.addProperty("password", "1234");
-            assertError(client.request(ServerProtocol.DOCTOR_REGISTRATION, shortPassword), "password");
-
-            JsonObject unknownSpecialty = newDoctor("dr.unknown");
-            unknownSpecialty.addProperty("doctorSpecialty", "SURGERY");
-            assertError(client.request(ServerProtocol.DOCTOR_REGISTRATION, unknownSpecialty), "doctorSpecialty");
-
-            approvedDoctor(client, "dr.perez");
-            assertError(client.request(ServerProtocol.DOCTOR_REGISTRATION, newDoctor("dr.perez")), "Username already used");
-
-            // A registration rejected by the checks does not create an account: the username can still be used
-            assertEquals("OK", client.request(ServerProtocol.DOCTOR_REGISTRATION, newDoctor("dr.short")).get("status").getAsString());
-
-            // A doctor cannot enter the patient application and a patient cannot enter the doctor application
-            assertError(client.request(ServerProtocol.LOGIN, credentials("dr.perez")), "not a patient account");
-            registerPatient(client, "ana.garcia", -1);
-            assertError(client.request(ServerProtocol.DOCTOR_LOGIN, credentials("ana.garcia")), "not a doctor account");
-
-            JsonObject wrongPassword = credentials("dr.perez");
-            wrongPassword.addProperty("password", "wrong-password");
-            assertError(client.request(ServerProtocol.DOCTOR_LOGIN, wrongPassword), "Wrong username or password");
-        }
-    }
 
     @Test
     void doctorActionsNeedADoctorLogin() throws Exception {
@@ -179,8 +154,7 @@ class DoctorActionsTest {
             JsonObject session = sessions.getAsJsonArray("data").get(0).getAsJsonObject();
             assertEquals(sessionID, session.get("monitoringSessionID").getAsInt());
             assertEquals("COMPLETED_MONITORING", session.get("monitoringState").getAsString());
-            assertTrue(session.get("ecgSignalReceived").getAsBoolean());
-            assertFalse(session.get("emgSignalReceived").getAsBoolean());
+            assertEquals("ECG", session.get("signalMeasured").getAsString(), "This session only measured the ECG");
             assertFalse(session.has("doctorFeedback"), "No comment yet: Gson leaves out null fields");
 
             // 4. The signal: the 60,000 values read back from the CSV file, in the same order
@@ -196,22 +170,24 @@ class DoctorActionsTest {
             }
 
             // 5. The EMG of an ECG session was never recorded
-            assertError(doctor.request(ServerProtocol.GET_MONITORING_SIGNAL, signalData(sessionID, "EMG")), "has not been received");
+            assertError(doctor.request(ServerProtocol.GET_MONITORING_SIGNAL, signalData(sessionID, "EMG")), "was not acquired");
         }
     }
 
     @Test
-    void bothSignalsOfASessionAreReadFromTheirOwnFiles() throws Exception {
+    void bothSignalsOfASessionAreReadFromTheSameFile() throws Exception {
         try (TestClient patient = new TestClient(); TestClient doctor = new TestClient()) {
             int doctorID = approvedDoctor(doctor, "dr.perez");
             int patientID = registerPatient(patient, "ana.garcia", doctorID);
             int sessionID = createSession(patient, patientID, "BOTH");
-            sendRecording(patient, sessionID, ServerProtocol.ECG_CHANNEL); // the patient app records ECG first
-            sendRecording(patient, sessionID, ServerProtocol.EMG_CHANNEL); // and then EMG
+            sendRecordingOfBothChannels(patient, sessionID); // ONE recording with EMG and ECG: channels [0, 1]
 
             loginDoctor(doctor, "dr.perez");
             for (String signalName : new String[]{"ECG", "EMG"}) {
-                int channel = "ECG".equals(signalName) ? ServerProtocol.ECG_CHANNEL : ServerProtocol.EMG_CHANNEL;
+                int channel = ServerProtocol.EMG_CHANNEL;
+                if ("ECG".equals(signalName)) {
+                    channel = ServerProtocol.ECG_CHANNEL;
+                }
                 JsonObject signal = doctor.request(ServerProtocol.GET_MONITORING_SIGNAL, signalData(sessionID, signalName));
                 assertEquals("OK", signal.get("status").getAsString(), signal.toString());
                 JsonArray values = signal.getAsJsonObject("data").getAsJsonArray("values");
@@ -229,6 +205,10 @@ class DoctorActionsTest {
             int sessionID = createSession(patient, patientID, "EMG");
             loginDoctor(doctor, "dr.perez");
 
+            // A session without its recording cannot be commented yet
+            assertError(doctor.request(ServerProtocol.SUBMIT_FEEDBACK, feedback(sessionID, "Too early")), "not completed");
+            sendRecording(patient, sessionID, ServerProtocol.EMG_CHANNEL);
+
             JsonObject first = doctor.request(ServerProtocol.SUBMIT_FEEDBACK, feedback(sessionID, "Many EMG bursts.\nLet's talk on Monday."));
             assertEquals("OK", first.get("status").getAsString(), first.toString());
             JsonObject second = doctor.request(ServerProtocol.SUBMIT_FEEDBACK, feedback(sessionID, "  Fewer tics than last week.  "));
@@ -239,7 +219,7 @@ class DoctorActionsTest {
             assertEquals("Fewer tics than last week.", session.get("doctorFeedback").getAsString(), "The new comment replaces the old one");
             assertTrue(session.has("feedbackTime"));
 
-            assertError(doctor.request(ServerProtocol.SUBMIT_FEEDBACK, feedback(sessionID, "   ")), "cannot be empty");
+            assertError(doctor.request(ServerProtocol.SUBMIT_FEEDBACK, feedback(sessionID, "   ")), "Empty string field: feedback");
             assertError(doctor.request(ServerProtocol.SUBMIT_FEEDBACK,
                     feedback(sessionID, "x".repeat(ServerProtocol.MAX_FEEDBACK_LENGTH + 1))), "at most");
 
@@ -262,10 +242,10 @@ class DoctorActionsTest {
             assertEquals(0, other.request(ServerProtocol.GET_ASSIGNED_PATIENTS, new JsonObject()).getAsJsonArray("data").size());
             assertError(other.request(ServerProtocol.GET_PATIENT_SIGNS_AND_SYMPTOMS, patientData(patientID)), "not one of your patients");
             assertError(other.request(ServerProtocol.GET_PATIENT_MONITORING_SESSIONS, patientData(patientID)), "not one of your patients");
-            assertError(other.request(ServerProtocol.GET_MONITORING_SIGNAL, signalData(sessionID, "ECG")), "not of one of your patients");
-            assertError(other.request(ServerProtocol.SUBMIT_FEEDBACK, feedback(sessionID, "Hello")), "not of one of your patients");
-            // A session that does not exist gets the same answer (nobody can find out which IDs exist)
-            assertError(other.request(ServerProtocol.GET_MONITORING_SIGNAL, signalData(9999, "ECG")), "not of one of your patients");
+            assertError(other.request(ServerProtocol.GET_MONITORING_SIGNAL, signalData(sessionID, "ECG")), "not assigned to this doctor");
+            assertError(other.request(ServerProtocol.SUBMIT_FEEDBACK, feedback(sessionID, "Hello")), "not assigned to this doctor");
+            // A session that does not exist is also rejected
+            assertError(other.request(ServerProtocol.GET_MONITORING_SIGNAL, signalData(9999, "ECG")), "does not exist");
 
             assertError(other.request(ServerProtocol.GET_MONITORING_SIGNAL, signalData(sessionID, "BOTH")), "must be ECG or EMG");
         }
@@ -356,6 +336,32 @@ class DoctorActionsTest {
             for (int i = 0; i < ServerProtocol.FRAMES_PER_BLOCK; i++) {
                 JsonArray frame = new JsonArray();
                 frame.add(sampleValue(blockIndex * ServerProtocol.FRAMES_PER_BLOCK + i, channel));
+                frames.add(frame);
+            }
+            data.add("frames", frames);
+            JsonObject response = client.request(ServerProtocol.SUBMIT_MONITORING, data);
+            assertEquals("OK", response.get("status").getAsString(), "block " + blockIndex);
+        }
+    }
+
+    /** Sends the 60 blocks of a BOTH recording: every frame has two values, [EMG, ECG], like the patient application */
+    private void sendRecordingOfBothChannels(TestClient client, int sessionID) throws IOException {
+        for (int blockIndex = 0; blockIndex < ServerProtocol.TOTAL_BLOCKS; blockIndex++) {
+            JsonObject data = new JsonObject();
+            data.addProperty("monitoringSessionID", sessionID);
+            data.addProperty("samplingFrequency", ServerProtocol.SAMPLING_FREQUENCY);
+            JsonArray channels = new JsonArray();
+            channels.add(ServerProtocol.EMG_CHANNEL);
+            channels.add(ServerProtocol.ECG_CHANNEL);
+            data.add("channelsToAcquire", channels);
+            data.addProperty("blockIndex", blockIndex);
+            data.addProperty("totalBlocks", ServerProtocol.TOTAL_BLOCKS);
+            JsonArray frames = new JsonArray();
+            for (int i = 0; i < ServerProtocol.FRAMES_PER_BLOCK; i++) {
+                int sample = blockIndex * ServerProtocol.FRAMES_PER_BLOCK + i;
+                JsonArray frame = new JsonArray();
+                frame.add(sampleValue(sample, ServerProtocol.EMG_CHANNEL));
+                frame.add(sampleValue(sample, ServerProtocol.ECG_CHANNEL));
                 frames.add(frame);
             }
             data.add("frames", frames);

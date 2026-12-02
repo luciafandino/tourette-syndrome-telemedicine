@@ -16,8 +16,7 @@ import server.infrastructure.network.HospitalServer;
 import server.controller.ServerController;
 import server.infrastructure.protocol.ServerProtocol;
 import server.infrastructure.serverJDBC.ConnectionManagerJDBC;
-import server.service.AuthenticationService;
-import server.service.MonitoringService;
+import server.service.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,34 +40,10 @@ class AdminControllerTest {
     private AuthenticationService authenticationService;
     private HospitalServer server;
     private AdminController adminController;
+    private AdminService adminService;
+    private DoctorService doctorService;
+    private PatientService patientService;
 
-//     private static final String TEST_DOCTOR_PASSWORD = "Doctor2026!";
-
-//    /**
-//     * Creates two approved test doctors (password Doctor2026!), so the patient application can test choosing a
-//     * doctor before the doctor application is ready. Running it twice does not duplicate them.
-//     * @return a short text that says what was done
-//     */
-//    public String addTestDoctors() {
-//        return createTestDoctor("dr.garcia", "Laura", "Garcia", "laura.garcia@tictrack.demo", DoctorSpecialty.NEUROLOGY, Gender.FEMALE)
-//                + "\n" + createTestDoctor("dr.martin", "Pablo", "Martin", "pablo.martin@tictrack.demo", DoctorSpecialty.PSYCHIATRY, Gender.MALE);
-//    }
-//
-//    private String createTestDoctor(String username, String name, String surname, String email,
-//                                    DoctorSpecialty specialty, Gender gender) {
-//        try {
-//            if (userManager.getUserByUsername(username) != null) {
-//                return username + " already exists";
-//            }
-//            int userID = authenticationService.registerUser(new User(username, TEST_DOCTOR_PASSWORD, Role.DOCTOR));
-//            doctorManager.insertDoctor(new Doctor(userID, name, surname, email, specialty, gender,
-//                    AccountStatus.APPROVED));
-//            ServerLog.info("Test doctor " + userID + " created (" + username + ")");
-//            return username + " created (doctor " + userID + ")";
-//        } catch (StorageException | IllegalArgumentException | IllegalStateException e) {
-//            return "cannot create " + username + ": " + e.getMessage();
-//        }
-//    }
 
     @BeforeEach
     void createController() throws Exception {
@@ -76,13 +51,18 @@ class AdminControllerTest {
         database = new ConnectionManagerJDBC(folder.resolve("test.db"));
         authenticationService = new AuthenticationService(database.getUserManager(), database.getDoctorManager(),
                 database.getPatientManager());
-        ClinicalService clinicalService = new ClinicalService(database.getSignManager(), database.getSessionManager());
-        MonitoringService storageService = new MonitoringService(folder.resolve("recordings"),
-                database.getSessionManager(), database.getPatientManager());
+        patientService = new PatientService(database.getDoctorManager(), database.getPatientManager());
+        doctorService = new DoctorService(database.getDoctorManager(), database.getPatientManager(),
+                database.getSignManager(), database.getSessionManager());
+        SignalFileGenerator signalFileGenerator = new SignalFileGenerator(folder.resolve("recordings"));
+        MonitoringService monitoringService = new MonitoringService(database.getSessionManager(), database.getSignManager(),
+                database.getPatientManager(), signalFileGenerator);
+
         ServerProtocol serverProtocol = new ServerProtocol();
-        server = new HospitalServer(0, () -> new ServerController(serverProtocol, authenticationService,
-                clinicalService, storageService));
-        adminController = new AdminController(database, authenticationService, server); // no AppFrame: no windows
+        server = new HospitalServer(0, serverProtocol, authenticationService, patientService, doctorService,
+                monitoringService);
+        adminService = new AdminService(database.getUserManager(), database.getDoctorManager(), authenticationService);
+        adminController = new AdminController(server, adminService);
     }
 
     @AfterEach
@@ -98,15 +78,15 @@ class AdminControllerTest {
 
     @Test
     void firstStartCreatesTheAdministratorWithAHashedPassword() throws Exception {
-        assertFalse(adminController.adminAccountExists(), "A new database has no administrator");
+        assertFalse(adminService.adminAccountExists(), "A new database has no administrator");
 
         adminController.createAdminAccount(ADMIN_PASSWORD, ADMIN_PASSWORD);
 
-        assertTrue(adminController.adminAccountExists());
-        User admin = database.getUserManager().getUserByUsername(AdminController.ADMIN_USERNAME);
+        assertTrue(adminService.adminAccountExists());
+        User admin = database.getUserManager().getUserByUsername(AdminService.ADMIN_USERNAME);
         assertEquals(Role.ADMIN, admin.getRole());
-        assertTrue(adminController.checkAdminPassword(ADMIN_PASSWORD));
-        assertFalse(adminController.checkAdminPassword("admin2026!".toCharArray()), "Passwords are case sensitive");
+        assertTrue(adminService.checkAdminPassword(ADMIN_PASSWORD));
+        assertFalse(adminService.checkAdminPassword("admin2026!".toCharArray()), "Passwords are case sensitive");
     }
 
     @Test
@@ -115,7 +95,7 @@ class AdminControllerTest {
                 () -> adminController.createAdminAccount("Admin2026!".toCharArray(), "Admin2027!".toCharArray()));
         assertThrows(InvalidInputException.class,
                 () -> adminController.createAdminAccount("short".toCharArray(), "short".toCharArray()));
-        assertFalse(adminController.adminAccountExists());
+        assertFalse(adminService.adminAccountExists());
     }
 
     @Test
@@ -124,11 +104,11 @@ class AdminControllerTest {
         char[] newPassword = "NewAdmin2026!".toCharArray();
 
         assertThrows(InvalidInputException.class,
-                () -> adminController.changeAdminPassword("wrong-password".toCharArray(), newPassword, newPassword));
+                () -> adminService.changeAdminPassword("wrong-password".toCharArray(), newPassword, newPassword));
 
-        adminController.changeAdminPassword(ADMIN_PASSWORD, newPassword, newPassword);
-        assertTrue(adminController.checkAdminPassword(newPassword));
-        assertFalse(adminController.checkAdminPassword(ADMIN_PASSWORD), "The old password must not work any more");
+        adminService.changeAdminPassword(ADMIN_PASSWORD, newPassword, newPassword);
+        assertTrue(adminService.checkAdminPassword(newPassword));
+        assertFalse(adminService.checkAdminPassword(ADMIN_PASSWORD), "The old password must not work any more");
     }
 
     @Test
@@ -155,19 +135,8 @@ class AdminControllerTest {
         database.getDoctorManager().insertDoctor(new Doctor(doctorID, "Juan", "Perez", "juan@tictrack.demo",
                 DoctorSpecialty.NEUROLOGY, Gender.MALE, AccountStatus.PENDING_APPROVAL));
 
-        assertTrue(doctorManager.approveDoctor(doctorID));
-        assertFalse(doctorManager.approveDoctor(doctorID), "An approved doctor is not waiting any more");
-        assertEquals(AccountStatus.APPROVED, adminController.getDoctors().get(0).getStatus());
-    }
-
-    @Test
-    void testDoctorsAreCreatedOnlyOnce() {
-        adminController.addTestDoctors();
-        String secondTime = adminController.addTestDoctors();
-
-        List<Doctor> doctors = doctorManager.getDoctors();
-        assertEquals(2, doctors.size());
-        assertTrue(doctors.stream().allMatch(doctor -> doctor.getStatus() == AccountStatus.APPROVED));
-        assertTrue(secondTime.contains("already exists"));
+        assertTrue(adminService.approveDoctor(doctorID));
+        assertFalse(adminService.approveDoctor(doctorID), "An approved doctor is not waiting any more");
+        assertEquals(AccountStatus.APPROVED, adminService.getDoctors().get(0).getStatus());
     }
 }
