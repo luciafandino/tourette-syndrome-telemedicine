@@ -21,18 +21,8 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Text-based protocol of the TicTrack server: it converts the JSON lines received from the patient application and
- * from the doctor application into Java objects, and the results of the server into JSON response lines.
- *
- * Every message is ONE JSON object in ONE line (the line break "\n" marks the end of the message).
- *  Request (client to server): {"type":"REQUEST","action":"LOGIN","data":{...}}
- *  Response (server to client): {"type":"RESPONSE","action":"LOGIN","status":"OK"|"ERROR","data":...,"info":"..."}
- *
- * This class is the server-side partner of PatientProtocol (patient application) and DoctorProtocol (doctor
- * application): the action names, the field names and the monitoring constants are exactly the same in the classes.
- * This class only reads and writes JSON. It never uses the database: that is the job of the ServerController and
- * the services. It has no state that changes, so one single object can be shared by all the client threads.
- * The server never trusts the client: every field is checked here (type and range) before it is used.
+ * This class is responsible for processing JSON requests received from the patient and doctor applications and converting
+ * server responses into JSON.
  */
 public class ServerProtocol {
     // Message types
@@ -85,8 +75,8 @@ public class ServerProtocol {
     private final Gson gson;
 
     /**
-     * Creates the Gson object with the same two type adapters as PatientProtocol, so that dates travel as text:
-     * LocalDate as "2004-03-15" and LocalDateTime as "2026-11-29T10:15:30".
+     * Constructor that initializes Gson with support for LocalDate and LocalDateTime though custom TypeAdapters.
+     * Since Gson does not provide built-in serialization support for LocalDateTime.
      */
     public ServerProtocol() {
         GsonBuilder gsonBuilder = new GsonBuilder();
@@ -117,10 +107,10 @@ public class ServerProtocol {
     }
 
     /**
-     * This methods serves to indicate the server which action is being requested by a client.
-     * @param json
-     * @return
-     * @throws ServerProtocolException
+     * This method serves to indicate the server which action is being requested by a client.
+     * @param json JSON-format string received from the client
+     * @return the action requested by the client
+     * @throws ServerProtocolException if the JSON request is malformed or its common fields are invalid
      */
     public String getRequestAction(String json) throws ServerProtocolException {
         JsonObject request;
@@ -136,6 +126,13 @@ public class ServerProtocol {
         return request.get("action").getAsString();
     }
 
+
+    /**
+     * Processes from JSON a user registration request containing the User to be registered.
+     * @param json JSON-format string representing the USer to be registered
+     * @return the user without an assigned ID
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
     public User fromJsonUserRegistration(String json) throws ServerProtocolException {
         JsonObject request;
 
@@ -165,6 +162,11 @@ public class ServerProtocol {
         //attributes controlled by the server such as the user ID
     }
 
+    /**
+     * Converts to JSON a successful user registration response.
+     * @param userID the ID assigned to the user which requested registration
+     * @return JSON-format user registration response
+     */
     public String toJsonUserRegistration(int userID) {
         if (userID <= 0) {
             throw new IllegalArgumentException("Invalid user ID");
@@ -177,6 +179,13 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
+    /**
+     * Processes from JSON a client registration request containing the personal information of the new client.
+     * @param json JSON-format string containing the patient's personal information
+     * @return a Patient containing the validated registration information
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     * @throws InvalidInputException if the personal information violates the Patient model requirements
+     */
     public Patient fromJsonClientRegistration(String json) throws ServerProtocolException, InvalidInputException {
         JsonObject request;
 
@@ -229,6 +238,12 @@ public class ServerProtocol {
         return patient;
     }
 
+    /**
+     * Converts to JSON a client registration response indicating wether the personal information of the patient was successfully
+     * registered.
+     * @param successful true if registration was successful, false otherwise
+     * @return the JSON-format response with status OK or ERROR
+     */
     public String toJsonClientRegistration(boolean successful) {
         String status;
         if (successful) {
@@ -240,6 +255,12 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
+    /**
+     * Processes from JSON a login request containing authentication credentials of a Patient.
+     * @param json JSON-format string received from the patient application
+     * @return a patient user
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
     public User fromJsonLogin(String json) throws ServerProtocolException {
         JsonObject request;
 
@@ -262,6 +283,12 @@ public class ServerProtocol {
         return user;
     }
 
+    /**
+     * Converts to JSON a successful login response containing the information of the authenticated patient.
+     * @param patient the authenticated patient
+     * @return the JSON-format response containing the patient information
+     * @throws NullPointerException if patient is null
+     */
     public String toJsonLogin(Patient patient) {
         Objects.requireNonNull(patient);
         JsonObject response = buildJsonResponse(LOGIN, OK);
@@ -269,6 +296,13 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
+    /**
+     * Processes from JSON a submit signs and symptoms request containing the answers provided by a patient in the
+     * signs and symptoms questionnaire.
+     * @param json JSON-format string received from the patient application
+     * @return the validated questionnaire
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
     public SignsAndSymptoms fromJsonSignsAndSymptoms(String json) throws ServerProtocolException {
         JsonObject request;
 
@@ -313,6 +347,13 @@ public class ServerProtocol {
         return signsAndSymptoms;
     }
 
+    /**
+     * Converts to JSON a submit signs and symptoms response containing the corresponding ID generated for the submitted
+     * questionnaire.
+     * @param signsAndSymptomsID the questionnaire ID generated by the database
+     * @return the JSON-format response containing the questionnaire ID
+     * @throws IllegalArgumentException if the questionnaire ID is not positive
+     */
     public String toJsonSignsAndSymptoms(int signsAndSymptomsID) {
         if (signsAndSymptomsID <= 0) {
             throw new IllegalArgumentException("Invalid signs and symptoms ID");
@@ -325,6 +366,12 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
+    /**
+     * Processes from JSON a submit monitoring session request containing the metadata of a monitoring session.
+     * @param json JSON-format string received from the patient application
+     * @return the monitoring session with the validated metadata
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
     public MonitoringSession fromJsonMonitoringSession(String json) throws ServerProtocolException {
         JsonObject request;
 
@@ -386,6 +433,12 @@ public class ServerProtocol {
         return monitoringSession;
     }
 
+    /**
+     * Converts to JSON a submit monitoring session response containing the ID generated for the submitted monitoring session.
+     * @param monitoringSessionID the monitoring session ID generated by the database
+     * @return the JSON-format response
+     * @throws IllegalArgumentException if the monitoring session ID is not positive
+     */
     public String toJsonMonitoringSession(int monitoringSessionID) {
         if (monitoringSessionID <= 0) {
             throw new IllegalArgumentException("Invalid monitoring session ID");
@@ -398,6 +451,13 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
+    /**
+     * Converts to JSON a submit monitoring response indicating whether an individual monitoring block was successfully
+     * submitted.
+     * @param submissionResult -1 if the submission was successful, or the index of the failed block otherwise
+     * @return the JSON-format response
+     * @throws IllegalArgumentException if the submission result is outside the permitted range
+     */
     public String toJsonMonitoring(int submissionResult) {
         if (submissionResult < SUCCESSFUL_SUBMISSION || submissionResult >= TOTAL_BLOCKS) {
             throw new IllegalArgumentException("Invalid monitoring submission result");
@@ -415,6 +475,12 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
+    /**
+     * Processes from JSON a submit monitoring request containing an individual block of physiological samples.
+     * @param json JSON-format string received from the patient application
+     * @return a monitoring block containing the validated physiological samples and metadata
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
     public MonitoringBlock fromJsonMonitoring(String json) throws ServerProtocolException {
         JsonObject request;
 
@@ -468,6 +534,13 @@ public class ServerProtocol {
         return monitoringBlock;
     }
 
+    /**
+     * Processes from JSON a get monitoring sessions request and extracts the ID of the patient whose monitoring sessions
+     * are requested.
+     * @param json JSON-format string received from the patient application
+     * @return the validated patient's ID
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
     public int fromJsonGetMonitoringSessions(String json) throws ServerProtocolException {
         JsonObject request;
 
@@ -485,6 +558,13 @@ public class ServerProtocol {
         return patientID;
     }
 
+    /**
+     * Converts to JSON the successful get monitoring sessions response containing the monitoring sessions retrieved for
+     * a patient.
+     * @param monitoringSessions the list of monitoring sessions retrieved for the patient
+     * @return the JSON-format response containing the monitoring sessions
+     * @throws NullPointerException if the monitoring session received as parameter is null
+     */
     public String toJsonGetMonitoringSessions(List<MonitoringSession> monitoringSessions) {
         Objects.requireNonNull(monitoringSessions);
         JsonObject response = buildJsonResponse(GET_MONITORING_SESSIONS, OK);
@@ -492,6 +572,12 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
+    /**
+     * Converts to JSON a successful get doctors response containing the doctors.
+     * @param doctors the list of doctors available for patient assignment
+     * @return the JSON-format response containing the list of doctors
+     * @throws NullPointerException if doctors is null
+     */
     public String toJsonGetDoctors(List<Doctor> doctors) {
         Objects.requireNonNull(doctors);
         JsonObject response = buildJsonResponse(GET_DOCTORS, OK);
@@ -499,6 +585,11 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
+    /**
+     * Validates a get doctors request
+     * @param json empty JSON object because no additional parameters are required to retrieve the available doctors.
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
     public void fromJsonGetDoctors(String json) throws ServerProtocolException {
         JsonObject request;
 
@@ -516,6 +607,13 @@ public class ServerProtocol {
         }
     }
 
+
+    /**
+     * Processes from JSON a choose doctor request containing the patient ID and the ID of the doctor selected by the patient.
+     * @param json JSON-format string containing the patient ID and the ID of the doctor selected by the patient
+     * @return an integer array containing the patient ID at index 0 and the selected doctor ID at index 1
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
     public int[] fromJsonChooseDoctor(String json) throws ServerProtocolException {
         JsonObject request;
 
@@ -535,6 +633,11 @@ public class ServerProtocol {
         return new int[]{patientID, doctorID};
     }
 
+    /**
+     * Converts to JSON a choose doctor response indicating whether the selected doctor was successfully assigned to the patient.
+     * @param successful true if the assignment was successful, false otherwise
+     * @return the JSON-format response with status OK or ERROR
+     */
     public String toJsonChooseDoctor(boolean successful) {
         String status;
         if (successful) {
@@ -547,8 +650,19 @@ public class ServerProtocol {
     }
 
 
+    /**
+     * Processes from JSON an update patient info request and reconstructs a Patient using the updated personal information
+     * and the existing patient data.
+     * Only the name name, surname, email, phone number and date of birth can be updated through this request.
+     * @param json JSON-format string received from the patient application
+     * @param existingPatient the existing patient retrieved by the server
+     * @return a patient containing the updated personal information
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     * @throws InvalidInputException if the updated information violates the Patient model requirements
+     * @throws NullPointerException if the existent patient received as parameter is null
+     */
     public Patient fromJsonUpdatePatientInfo(String json, Patient existingPatient) throws ServerProtocolException, InvalidInputException {
-        // TODO IT IS THE RESPONSIBILITY OF THE PATIENT SERVICE TO RETRIEVE THE AUTHENTICATED PATIENT'S CURRENT INFO
+        // IT IS THE RESPONSIBILITY OF THE PATIENT SERVICE TO RETRIEVE THE AUTHENTICATED PATIENT'S CURRENT INFO
         // THE IMPLICATIONS IF THIS DECISIONS IS THAT NOW ServerProtocol COMBINES INFORMATION TO RECONSTRUCT A COMPLETE PATIENT
         //OBJECT RATHER THAN PROCESSING FROM JSON
         Objects.requireNonNull(existingPatient);
@@ -600,6 +714,12 @@ public class ServerProtocol {
         return updatedPatient;
     }
 
+    /**
+     * Converts to JSON an update patient info response indicating whether the personal information of the patient is
+     * successfully updated.
+     * @param successful true if the update was successful, false otherwise
+     * @return the JSON-format response with status OK or ERROR
+     */
     public String toJsonUpdatePatientInfo(boolean successful) {
         String status;
         if (successful) {
@@ -612,6 +732,13 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
+    /**
+     * Processes from JSON a get signs and symptoms questionnaire request and extracts the ID of the patient whose
+     * questionnaire is requested.
+     * @param json JSON-format string received from the patient application
+     * @return the validated patient ID
+     * @throws ServerProtocolException if the request does not fulfill the established protocol
+     */
     public int fromJsonGetSignsAndSymptomsQuestionnaires(String json) throws ServerProtocolException {
         JsonObject request;
 
@@ -629,6 +756,13 @@ public class ServerProtocol {
         return patientID;
     }
 
+    /**
+     * Converts to JSON a successful get signs and symptoms questionnaires response containing the questionnaires retrieved
+     * for a patient.
+     * @param questionnaires  the list of questionnaires retrieved for the patient
+     * @return the JSON-format response containing the questionnaires
+     * @throws NullPointerException if the list of questionnaires passed as parameter is null
+     */
     public String toJsonGetSignsAndSymptomsQuestionnaires(List<SignsAndSymptoms> questionnaires) {
         Objects.requireNonNull(questionnaires);
         JsonObject response = buildJsonResponse(GET_SIGNS_AND_SYMPTOMS_QUESTIONNAIRES, OK);
@@ -636,6 +770,13 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
+    /**
+     * Converts to JSON a generic error response containing the action that failed and a description of the error.
+     * @param action the action associated with the error
+     * @param info a non-blank description of the error
+     * @return the JSON-format response with status ERROR
+     * @throws NullPointerException if action or info is null
+     */
     public String toJsonError(String action, String info) {
         Objects.requireNonNull(action);
         Objects.requireNonNull(info);
@@ -704,6 +845,13 @@ public class ServerProtocol {
         return doctor;
     }
 
+    /**
+     * Converts to JSON a successful doctor registration response containing the ID generated for the registered doctor.
+     * NOTE: a successful registration does not imply the administartor's approval
+     * @param doctorID the generated doctor ID
+     * @return the JSON-format response
+     * @throws IllegalArgumentException if the doctor ID is not positive
+     */
     public String toJsonDoctorRegistration(int doctorID) {
         if (doctorID <= 0) {
             throw new IllegalArgumentException("Invalid doctor ID");
@@ -744,6 +892,12 @@ public class ServerProtocol {
         return user;
     }
 
+    /**
+     * Converts to JSON a successful doctor login response containing the information of the authenticated doctor.
+     * @param doctor the authenticated doctor
+     * @return the JSON-format response containing the doctor information
+     * @throws NullPointerException if the doctor received as parameter is null
+     */
     public String toJsonDoctorLogin(Doctor doctor) {
         Objects.requireNonNull(doctor);
         JsonObject response = buildJsonResponse(DOCTOR_LOGIN, OK);
@@ -774,6 +928,12 @@ public class ServerProtocol {
         }
     }
 
+    /**
+     * Converts to JSON a successful get assigned patients response containing the patients retrieved for the authenticated doctor.
+     * @param patients the list of patients assigned to the authenticated doctor
+     * @return the JSON-format response containing the patients
+     * @throws NullPointerException if patients is null
+     */
     public String toJsonGetAssignedPatients(List<Patient> patients) {
         Objects.requireNonNull(patients);
         JsonObject response = buildJsonResponse(GET_ASSIGNED_PATIENTS, OK);
@@ -804,6 +964,13 @@ public class ServerProtocol {
         return patientID;
     }
 
+    /**
+     * Converts to JSON a successful get patient signs and symptoms response containing the questionnaires retrieved for
+     * the requested patient.
+     * @param questionnaires the list of questionnaires retrieved for the patient
+     * @return the JSON-format response containing the questionnaires
+     * @throws NullPointerException if list of questionnaires received as parameter is null
+     */
     public String toJsonGetPatientSignsAndSymptoms(List<SignsAndSymptoms> questionnaires) {
         Objects.requireNonNull(questionnaires);
         JsonObject response = buildJsonResponse(GET_PATIENT_SIGNS_AND_SYMPTOMS, OK);
@@ -834,6 +1001,13 @@ public class ServerProtocol {
         return patientID;
     }
 
+    /**
+     * Converts to JSON a successful get patient monitoring sessions response containing the monitoring sessions retrieved
+     * for the requested patient.
+     * @param monitoringSessions the list of monitoring sessions retrieved for the patient
+     * @return the JSON-format response containing the monitoring sessions
+     * @throws NullPointerException if the list of monitoring sessions passed as parameter is null
+     */
     public String toJsonGetPatientMonitoringSessions(List<MonitoringSession> monitoringSessions) {
         Objects.requireNonNull(monitoringSessions);
         JsonObject response = buildJsonResponse(GET_PATIENT_MONITORING_SESSIONS, OK);
@@ -928,6 +1102,11 @@ public class ServerProtocol {
         return feedback;
     }
 
+    /**
+     * Convert to JSON a submit feedback response indicating whether the feedback of the doctor as successfully stored.
+     * @param successful true if the feedback was successfully stored, false otherwise
+     * @return the JSON-format response with status OK or ERROR
+     */
     public String toJsonSubmitFeedback(boolean successful) {
         String status;
         if (successful) {
@@ -939,7 +1118,14 @@ public class ServerProtocol {
         return gson.toJson(response);
     }
 
-
+    /**
+     * Converts to JSON an unsuccessful submit monitoring response containing the index of the failed monitoring block and
+     * description of the error.
+     * @param blockIndex the index of the failed monitoring block (0 to 59)
+     * @param info a non-blank description of the error
+     * @return the JSON-format response with status ERROR
+     * @throws NullPointerException if the info field received as parameter is null
+     */
     public String toJsonMonitoringError(int blockIndex, String info) {
         Objects.requireNonNull(info);
 
@@ -960,6 +1146,13 @@ public class ServerProtocol {
 
 
     // PRIVATE HELPER METHODS
+
+    /**
+     * Constructs a JSON response containing the common response fields: type (set as RESPONSE by default), action and status.
+     * @param action the action associated with the response
+     * @param status the result of the requested operation, either OK or ERROR
+     * @return
+     */
     private JsonObject buildJsonResponse(String action, String status) {
         Objects.requireNonNull(action);
         Objects.requireNonNull(status);
@@ -979,6 +1172,13 @@ public class ServerProtocol {
         return response;
     }
 
+    /**
+     * Validates the common fields of a JSON response.
+     * Verifies that the request is not null, contains the required type, action and data fields, and does not contain
+     * unexpected fields.
+     * @param request the JSON request to be validated
+     * @throws ServerProtocolException if any common request field is missing or invalid
+     */
     private void validateCommonRequestFields(JsonObject request) throws ServerProtocolException {
         // Guard clauses
         if (request == null) {
@@ -1013,6 +1213,12 @@ public class ServerProtocol {
         }
     }
 
+    /**
+     * Validates the common fields of a JSON request and verifies that its action corresponds to the expected protocol operation.
+     * @param request the JSON request to be validated
+     * @param expectedAction the action expected by the deserialization method
+     * @throws ServerProtocolException if the common request fields are invalid or the received action doesn't match the expected action
+     */
     private void validateFromJsonRequest(JsonObject request, String expectedAction) throws ServerProtocolException {
         // Guard clause
         if (expectedAction == null || !isKnownAction(expectedAction)) {
@@ -1107,6 +1313,13 @@ public class ServerProtocol {
     }
 
 
+    /**
+     * Checks whether an action is recognized by the server protocol.
+     * This method includes all supported patient and doctor request actions.
+     * @param action the action to be checked
+     * @return true if the action is recognized, false otherwise
+     * @throws NullPointerException if action is null
+     */
     private boolean isKnownAction(String action) {
         switch (action) {
             case USER_REGISTRATION:
@@ -1132,6 +1345,15 @@ public class ServerProtocol {
         return false;
     }
 
+    /**
+     * Validates a required integer field within the data object of a request.
+     * The field must exist and contain an exact integer within the specified inclusive range.
+     * @param data the JSON object containing the field to be validated
+     * @param fieldName the name of the integer field
+     * @param minValue the minimum permitted integer value
+     * @param maxValue the maximum permitted integer value
+     * @throws ServerProtocolException if the field is missing, is not an exact integer or is outside the permitted range.
+     */
     private void validateIntegerFieldWithinDataField(JsonObject data, String fieldName, int minValue, int maxValue) throws ServerProtocolException {
         if (!data.has(fieldName)) {
             throw new ServerProtocolException(ServerProtocolErrorTypes.INVALID_INTEGER_FIELD, "Missing integer field: " + fieldName);
@@ -1139,6 +1361,13 @@ public class ServerProtocol {
         validateIntegerElement(data.get(fieldName), minValue, maxValue);
     }
 
+    /**
+     * Validates a required string field within the data object of a request.
+     * The field must exist, contain a JSON string and must not be blank.
+     * @param data the JSON object containing the field to be validated
+     * @param fieldName the name of the string field
+     * @throws ServerProtocolException if the field is missing, is not a string or is blank
+     */
     private void validateStringFieldWithinDataField(JsonObject data, String fieldName) throws ServerProtocolException {
         if (!data.has(fieldName) || !data.get(fieldName).isJsonPrimitive() || !data.get(fieldName).getAsJsonPrimitive().isString()) {
             throw new ServerProtocolException(ServerProtocolErrorTypes.INVALID_STRING_FIELD, "Invalid string field: " + fieldName);
@@ -1148,12 +1377,24 @@ public class ServerProtocol {
         }
     }
 
+    /**
+     * Validates a required boolean filed within the data object of a request.
+     * @param data the JSON object containing the field to be validated
+     * @param fieldName the name of the boolean field
+     * @throws ServerProtocolException if the field is missing or is not a JSON boolean
+     */
     private void validateBooleanFieldWithinDataField(JsonObject data, String fieldName) throws ServerProtocolException {
         if (!data.has(fieldName) || !data.get(fieldName).isJsonPrimitive() || !data.get(fieldName).getAsJsonPrimitive().isBoolean()) {
             throw new ServerProtocolException(ServerProtocolErrorTypes.INVALID_BOOLEAN_FIELD, "Invalid boolean field: " + fieldName);
         }
     }
 
+    /**
+     * Validates that the data object of a request contains only fields allowed for the corresponding protocol action.
+     * @param data the JSON object containing the received data
+     * @param allowedFields the set of field names permitted for the requested action
+     * @throws ServerProtocolException if the data object contains an unexpected field
+     */
     private void validateAllowedDataFields(JsonObject data, Set<String> allowedFields) throws ServerProtocolException {
         for (String field : data.keySet()) {
             if (!allowedFields.contains(field)) {
@@ -1188,6 +1429,16 @@ public class ServerProtocol {
         return value;
     }
 
+    /**
+     * Validates and extracts the physiological frames of a monitoring block.
+     * The frames field must contain a JSON array with exactly FRAMES_PER_BLOCK frames, each represented by a JSON array.
+     * Each frame must contain the same number of samples as acquired channels.
+     * @param data the JSON object containing the physiological frames
+     * @param numberOfChannels the previously validated number of acquired channels
+     * @return a two-dimensional integer array containing the validated frames, where each row represents a frame and each
+     * column represents an acquired channel
+     * @throws ServerProtocolException if the frame structure, number of frames, number of channels or physiological samples are invalid
+     */
     private int[][] validateFrames(JsonObject data, int numberOfChannels) throws ServerProtocolException {
         if (!data.has("frames") || !data.get("frames").isJsonArray()) {
             throw new ServerProtocolException(ServerProtocolErrorTypes.INVALID_DATA_STRUCTURE);
