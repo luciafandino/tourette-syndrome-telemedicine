@@ -1264,14 +1264,8 @@ public class PatientController implements PatientActions {
                     // Stop polling (counting) once the task is done
                     ((Timer) e.getSource()).stop();
 
-                    // If the task failed (transport / socket-level errors), we show a message and exit the method
                     if (task.getError() != null) {
-                        JOptionPane.showMessageDialog(
-                                appFrame,
-                                "Error communicating with server: " + task.getError().getMessage(),
-                                "Network Error",
-                                JOptionPane.ERROR_MESSAGE
-                        );
+                        handleNetworkFailure(task.getError());
                         return;
                     }
 
@@ -1282,16 +1276,19 @@ public class PatientController implements PatientActions {
                         int signsAndSymptomsID = patientProtocol.fromJsonSignsAndSymptoms(response);
                         // NOTE: local variables references from an inner class must be final or effectively final
 
-                        currentSignsAndSymptoms.setSignsAndSymptomsID(signsAndSymptomsID);
+                        //currentSignsAndSymptoms.setSignsAndSymptomsID(signsAndSymptomsID);
                         // We call the method that shows the choose signal to monitor panel
-                        showChooseSignalToMonitorPanel();
-                        showChooseSignalToMonitorPanel();
+//                        showChooseSignalToMonitorPanel();
+//                        showChooseSignalToMonitorPanel();
+                        currentSignsAndSymptoms.setSignsAndSymptomsID(signsAndSymptomsID);
+                        currentMonitoringSession.setSignsAndSymptomsID(signsAndSymptomsID); // the session needs the ID of its questionnaire
+                        submitMonitoringSession();
 
                     } catch (PatientProtocolException ex) {
                         handleProtocolException(ex);
-                    } catch (IllegalArgumentException | IllegalStateException ex) {
-                        JOptionPane.showMessageDialog(appFrame, "Submit signs and symptoms failed: " + ex.getMessage(),
-                                "Submit Signs and Symptoms Error", JOptionPane.ERROR_MESSAGE);
+                        submissionFailed("The answer of the server was not valid.");
+                    } catch (IllegalArgumentException | IllegalStateException ex) { // the server answered ERROR
+                        submissionFailed("The hospital did not accept the questionnaire: " + ex.getMessage());
                     }
                 }
             });
@@ -1331,16 +1328,15 @@ public class PatientController implements PatientActions {
                     try {
                         // We retrieve the response from the server and deserialize the generated ID
                         String response = task.getRawResponseFromServer();
-                        int signsAndSymptomsID = patientProtocol.fromJsonSignsAndSymptoms(response);
+                        int monitoringSessionID = patientProtocol.fromJsonMonitoringSession(response);
 
-                        currentSignsAndSymptoms.setSignsAndSymptomsID(signsAndSymptomsID);
-                        currentMonitoringSession.setSignsAndSymptomsID(signsAndSymptomsID);
-                        submitMonitoringSession(); // step 2
+                        currentMonitoringSession.setMonitoringSessionID(monitoringSessionID);
+                        submitSignalBlocks(); // step 3
                     } catch (PatientProtocolException ex) {
                         handleProtocolException(ex);
                         submissionFailed("The answer of the server was not valid.");
                     } catch (IllegalArgumentException | IllegalStateException ex) { // the server answered ERROR
-                        submissionFailed("The hospital did not accept the questionnaire: " + ex.getMessage());
+                        submissionFailed("The hospital did not accept the monitoring session: " + ex.getMessage());
                     }
                 }
             });
