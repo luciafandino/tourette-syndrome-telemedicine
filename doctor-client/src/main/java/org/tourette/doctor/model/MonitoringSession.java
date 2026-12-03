@@ -79,11 +79,21 @@ public class MonitoringSession {
     }
 
     public boolean isEcgSignalReceived() {
-        return ecgSignalReceived;
+        if(monitoringState.equals(MonitoringState.COMPLETED_MONITORING) && (signalMeasured.equals(SignalMeasured.ECG) ||
+                signalMeasured.equals(SignalMeasured.BOTH))){
+            return ecgSignalReceived;
+        } else{
+            return false;
+        }
     }
 
     public boolean isEmgSignalReceived() {
-        return emgSignalReceived;
+        if(monitoringState.equals(MonitoringState.COMPLETED_MONITORING) && (signalMeasured.equals(SignalMeasured.EMG) ||
+                signalMeasured.equals(SignalMeasured.BOTH))){
+            return emgSignalReceived;
+        } else{
+            return false;
+        }
     }
 
     public String getDoctorFeedback() {
