@@ -81,7 +81,7 @@ public class MonitoringSession {
     public boolean isEcgSignalReceived() {
         if(monitoringState.equals(MonitoringState.COMPLETED_MONITORING) && (signalMeasured.equals(SignalMeasured.ECG) ||
                 signalMeasured.equals(SignalMeasured.BOTH))){
-            return ecgSignalReceived;
+            return true;
         } else{
             return false;
         }
@@ -90,7 +90,7 @@ public class MonitoringSession {
     public boolean isEmgSignalReceived() {
         if(monitoringState.equals(MonitoringState.COMPLETED_MONITORING) && (signalMeasured.equals(SignalMeasured.EMG) ||
                 signalMeasured.equals(SignalMeasured.BOTH))){
-            return emgSignalReceived;
+            return  true;
         } else{
             return false;
         }
@@ -111,7 +111,7 @@ public class MonitoringSession {
 
     /** @return true if the session has at least one signal to look at and the doctor has not commented on it yet */
     public boolean isWaitingForFeedback() {
-        return (ecgSignalReceived || emgSignalReceived) && !hasFeedback();
+        return (isEcgSignalReceived() || isEmgSignalReceived()) && !hasFeedback();
     }
 
     /**

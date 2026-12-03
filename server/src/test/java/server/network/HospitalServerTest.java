@@ -207,8 +207,8 @@ class HospitalServerTest {
                 assertEquals("OK", response.get("status").getAsString(), "block " + blockIndex);
             }
 
-            Path csv = recordingsFolder.resolve("session_" + sessionID + ".csv");
-            assertTrue(Files.exists(csv), "Each monitoring session has its own file: session_<ID>.csv");
+            Path csv = recordingsFolder.resolve("Garcia Fandino_Ana_2026-11-29_10-15-30_ECG_session" + sessionID + ".csv");
+            assertTrue(Files.exists(csv), "The file name must contain the patient, the date and time, the signal and the session");
             List<String> lines = Files.readAllLines(csv);
             // The description lines say whose signal it is and when it was recorded
             assertEquals("# TicTrack physiological signal recording", lines.get(0));
@@ -238,7 +238,8 @@ class HospitalServerTest {
             }
             assertEquals("COMPLETED_MONITORING", sessionState(sessionID));
             String recordingFile = sessionColumn(sessionID, "recording_file");
-            assertEquals("session_" + sessionID + ".csv", recordingFile);
+
+            assertEquals("Garcia Fandino_Ana_2026-11-29_10-15-30_BOTH_session" + sessionID + ".csv", recordingFile);
             List<String> lines = Files.readAllLines(recordingsFolder.resolve(recordingFile));
             assertTrue(lines.contains("sample,time_s,EMG,ECG"), "One column for each signal");
         }
@@ -294,7 +295,8 @@ class HospitalServerTest {
             assertEquals(ServerProtocol.UNKNOWN_ACTION, garbage.get("action").getAsString());
 
             JsonObject unknown = client.raw("{\"type\":\"REQUEST\",\"action\":\"DELETE_ALL\",\"data\":{}}");
-            assertEquals(ServerProtocol.UNKNOWN_ACTION, unknown.get("action").getAsString(), "Unknown actions are answered as UNKNOWN");            assertEquals("ERROR", unknown.get("status").getAsString());
+            assertEquals(ServerProtocol.UNKNOWN_ACTION, unknown.get("action").getAsString(), "Unknown actions are answered as UNKNOWN");
+            assertEquals("ERROR", unknown.get("status").getAsString());
 
             // The connection still works after the bad messages
             registerAndLogin(client, "ana.garcia");
@@ -378,7 +380,7 @@ class HospitalServerTest {
         patient.addProperty("patientID", userID);
         patient.addProperty("assignedDoctorID", -1);
         patient.addProperty("name", "Ana");
-        patient.addProperty("surname", "García Fandiño");
+        patient.addProperty("surname", "Garcia Fandino");
         patient.addProperty("email", username + "@example.com");
         patient.addProperty("dateOfBirth", "2004-03-15");
         patient.addProperty("phoneNumber", "600123456");

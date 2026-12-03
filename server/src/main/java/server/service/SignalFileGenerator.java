@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Objects;
+import java.time.format.DateTimeFormatter;
 
 import static server.infrastructure.protocol.ServerProtocol.SAMPLING_FREQUENCY;
 import static server.infrastructure.protocol.ServerProtocol.FRAMES_PER_BLOCK;
@@ -26,6 +27,8 @@ import static server.infrastructure.protocol.ServerProtocol.TOTAL_FRAMES;
 public class SignalFileGenerator {
     private static final String CSV_EXTENSION = ".csv";
     private static final String PARTIAL_SUFFIX = ".part";
+    // Date and time in the file name: "-" instead of ":" because ":" is not allowed in file names
+    private static final DateTimeFormatter FILE_NAME_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
     private final Path recordingsFolder;
 
     /**
@@ -94,9 +97,13 @@ public class SignalFileGenerator {
      * Converts a temporary recording into its final CSV file and returns the generated file name.
      * This method must only be called after MonitoringService has confirmed that all blocks have been stored.
      */
-    public String completeRecording(int monitoringSessionID) throws StorageException {
+    public String completeRecording(Patient patient, MonitoringSession monitoringSession) throws StorageException {
+        Objects.requireNonNull(patient);
+        Objects.requireNonNull(monitoringSession);
+        int monitoringSessionID = monitoringSession.getMonitoringSessionID();
+
         Path partialFile = getPartialRecordingPath(monitoringSessionID);
-        Path finalFile = getFinalRecordingPath(monitoringSessionID);
+        Path finalFile = recordingsFolder.resolve(generateRecordingFileName(patient, monitoringSession));
         try {
             Files.move(partialFile, finalFile);
             return finalFile.getFileName().toString();
@@ -177,26 +184,27 @@ public class SignalFileGenerator {
     /**
      * Generates the name of the final recording file.
      */
-    private String generateRecordingFileName(int monitoringSessionID) {
-        if (monitoringSessionID <= 0) {
+    private String generateRecordingFileName(Patient patient, MonitoringSession monitoringSession) {
+        if (monitoringSession.getMonitoringSessionID() == null || monitoringSession.getMonitoringSessionID() <= 0) {
             throw new IllegalArgumentException("Invalid monitoring session ID");
         }
-        return "session_" + monitoringSessionID + CSV_EXTENSION;
-    }
+        if (monitoringSession.getStartTime() == null) {
+            throw new IllegalArgumentException("The monitoring session has no start time");
+        }
+        String surname = patient.getSurname();
+        String name = patient.getName();
 
-    /**
-     * Returns the path of the final CSV recording.
-     */
-    private Path getFinalRecordingPath(int monitoringSessionID) {
-        String fileName = generateRecordingFileName(monitoringSessionID);
-        return recordingsFolder.resolve(fileName);
+        String dateAndTime = monitoringSession.getStartTime().format(FILE_NAME_DATE_TIME);
+        String signal = monitoringSession.getSignalMeasured().name(); // ECG, EMG or BOTH
+        return surname + "_" + name + "_" + dateAndTime + "_" + signal + "_session" + monitoringSession.getMonitoringSessionID()
+                + CSV_EXTENSION;
     }
 
     /**
      * Returns the path of the temporary recording.
      */
     private Path getPartialRecordingPath(int monitoringSessionID) {
-        String fileName = generateRecordingFileName(monitoringSessionID) + PARTIAL_SUFFIX;
+        String fileName = "session_" + monitoringSessionID + CSV_EXTENSION + PARTIAL_SUFFIX;
         return recordingsFolder.resolve(fileName);
     }
 

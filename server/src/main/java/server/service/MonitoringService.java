@@ -192,8 +192,14 @@ public class MonitoringService {
             throw new IllegalStateException("The physiological recording is incomplete");
         }
 
+        // The final file name contains the name and surname of the patient
+        Patient patient = patientManager.getPatientByUserId(monitoringSession.getPatientID());
+        if (patient == null) {
+            throw new IllegalStateException("The patient associated with the session does not exist");
+        }
+
         // Convert the temporary recording into the final CSV
-        String recordingFileName = signalFileGenerator.completeRecording(monitoringSessionID);
+        String recordingFileName = signalFileGenerator.completeRecording(patient, monitoringSession);
 
         // Save the file name and update the monitoring state
         monitoringSessionManager.completeMonitoringSession(monitoringSessionID, recordingFileName);
